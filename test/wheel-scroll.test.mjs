@@ -64,10 +64,17 @@ check(/wheelClaimedRef\.current \+= 1/.test(source), 'claimed wheels are counted
 check(/wheel listener ready/.test(source), 'the listener announces itself on the console')
 check(/event\.stopPropagation\(\)/.test(source), 'a claimed wheel does not also scroll the panel')
 check(/passive: false/.test(source), 'the listener is non-passive, so the page cannot scroll underneath')
-check(/wheelScrollBy\(pixels\)/.test(source), 'a wheel event drives the scroll gesture')
+check(/wheelScrollBy\(pixelsX, pixelsY\)/.test(source), 'both axes drive the scroll gesture')
+check(/event\.deltaX/.test(source), 'the horizontal delta is read, so a trackpad can swipe sideways')
+check(
+  /event\.shiftKey === true && Math\.abs\(deltaX\) < 1/.test(source),
+  'Shift maps a single wheel to horizontal scrolling',
+)
 check(/'input\.drag\.start'/.test(source) && /'input\.drag\.move'/.test(source) && /'input\.drag\.end'/.test(source), 'the gesture is a real touch drag, which every app accepts')
 check(/WHEEL_IDLE_MS/.test(source) && /function endWheel/.test(source), 'the gesture is released when the wheel falls quiet')
 check(/WHEEL_EDGE_LOW/.test(source) && /WHEEL_EDGE_HIGH/.test(source), 'a long scroll re-grabs at the edge instead of pinning it')
+check(/wheel\.pendingX/.test(source) && /wheel\.pendingY/.test(source), 'both axes are accumulated and replayed')
+check(/deviceWidthRef\.current = .*width/.test(source), 'the horizontal axis is converted with the coded width')
 check(/endWheel\(activeSerialRef\.current\)/.test(source), 'an unmount lifts a wheel gesture instead of leaving a finger down')
 check(/if \(dragRef\.current !== null\) return/.test(source), 'a pointer drag wins over a simultaneous wheel event')
 
