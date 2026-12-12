@@ -281,7 +281,7 @@ WebSocket 不总是能连：DSH Desktop 把界面放在自定义协议 `dsh-app:
 信息        不显示 · 帧率 · 详细
 ```
 
-设备下拉里每台设备按连接方式各占一行（`· USB` / `· Wi-Fi` / `· 模拟器`），选中哪一行就用哪种传输，不再有单独的连接方式开关。`待授权 / 离线` 只列需要处理的情况：未授权的 USB 设备会留在这里等你点手机上的弹窗；**离线的网络地址不列**——它只是 adb 服务器里一条失败的连接记录，既无法授权也不会自己回来，顺手会被 `adb disconnect` 清掉。两个下拉各自贴着自己的按钮展开：设备列表锚在左边设备按钮（左对齐），功能菜单锚在右边功能按钮（右对齐）。设备下拉的**宽度取自设备按钮的实测宽度**（`ResizeObserver` 跟随面板缩放），所以列表和选择器严丝合缝；`test/menu-width.test.mjs` 用真实样式表在无头 Chrome 里量这个几何关系。选择持久化在 `localStorage`。
+设备下拉里每台设备按连接方式各占一行（`· USB` / `· Wi-Fi` / `· 模拟器`），选中哪一行就用哪种传输，不再有单独的连接方式开关。设备菜单不再列出「可启动的模拟器」：那一项此前点击后并不会启动任何东西，启动请用 `android_boot`。`待授权 / 离线` 只列需要处理的情况：未授权的 USB 设备会留在这里等你点手机上的弹窗；**离线的网络地址不列**——它只是 adb 服务器里一条失败的连接记录，既无法授权也不会自己回来，顺手会被 `adb disconnect` 清掉。两个下拉各自贴着自己的按钮展开：设备列表锚在左边设备按钮（左对齐），功能菜单锚在右边功能按钮（右对齐）。设备下拉的**宽度取自设备按钮的实测宽度**（`ResizeObserver` 跟随面板缩放），所以列表和选择器严丝合缝；`test/menu-width.test.mjs` 用真实样式表在无头 Chrome 里量这个几何关系。选择持久化在 `localStorage`。
 
 ## 安装
 
@@ -308,7 +308,7 @@ node tools/install.mjs --uninstall
 | `android_devices` | 列出可见设备与可启动的 AVD，含型号、Android 版本、API、状态 |
 | `android_boot` | 接入现有设备，或按 AVD 名启动模拟器并等待开机完成 |
 | `android_shutdown` | 停止串流；模拟器顺带关机，真机绝不关机 |
-| `android_screenshot` | 截图为 PNG |
+| `android_screenshot` | 截图为 PNG 并写到本机临时文件，返回 `path`（用读图工具打开该路径看图）与尺寸 |
 | `android_ui_tree` | 导出控件层级（可按 filter 收窄） |
 | `android_find_text` | 按文字定位控件 |
 | `android_ui_rows` | 把列表读成"行"，附解析出的计数器 |
@@ -345,7 +345,7 @@ node tools/install.mjs --uninstall
 npm test
 ```
 
-23 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
+25 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -353,6 +353,7 @@ npm test
 | `websocket` | 手写 RFC 6455 服务端：分片、掩码、控制帧、连接复用 |
 | `host` / `http-stream` | 工具与路由注册、HTTP 流分帧 |
 | `device-list` | 离线网络记录被隐藏并清理，离线 USB 设备保留 |
+| `tools` / `tools-fake-adb` | APK 产物按 `output-metadata.json` 定位（含 flavor/嵌套模块）、设备 shell 引号与 keycode 校验；用桩 adb 驱动真实工具，验证失败不被当成「未安装/没运行」、logcat 窗口与 grep、截图返回路径、多匹配不猜点 |
 | `stream-lifecycle` | 停止可恢复、`dispose` 终态 |
 | `encoder-lifecycle` | 设备端编码器随会话启停；宿主异常退出后留下的编码器会被下一次会话清扫 |
 | `fit-size` / `fit-render` | 适配尺寸数学；真实样式表在无头 Chrome 中量出的实际尺寸 |

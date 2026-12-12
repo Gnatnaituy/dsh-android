@@ -8,6 +8,7 @@
 import { createServer } from 'node:http'
 import { WebSocketPeer } from '../lib/websocket.js'
 
+let closeEvents = 0
 const received = []
 const texts = []
 let peer
@@ -18,7 +19,9 @@ const server = createServer((_, res) => res.end('ok'))
 server.on('upgrade', (req, socket, head) => {
   peer = WebSocketPeer.accept(req, socket, head)
   peer.on('message', (message) => texts.push(message))
-  peer.on('close', () => {})
+  peer.on('close', () => {
+    closeEvents += 1
+  })
   // Push a large binary message to exercise fragmentation on send.
   const big = Buffer.alloc(3 * 1024 * 1024, 0xab)
   peer.sendBinary(big)
@@ -80,7 +83,14 @@ check((frames[1][0] & 0x0f) === 0, 'continuation opcode on second fragment')
 check((frames[1][0] & 0x80) !== 0, 'last fragment has FIN=1')
 
 client.close()
+await new Promise((resolve) => setTimeout(resolve, 300))
+// A peer has to emit `close` exactly once: the host detaches its subscriber there,
+// and a second emission double-counts every close handler.
+client.close()
+await new Promise((resolve) => setTimeout(resolve, 300))
+check(closeEvents === 1, `close was emitted once (got ${closeEvents})`)
 peer.close()
 server.close()
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)
+

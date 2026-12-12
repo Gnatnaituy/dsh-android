@@ -63,6 +63,14 @@ const client = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'
 check(/this\.needKeyframe = true/.test(client), 'the panel starts a decoder needing a keyframe')
 check(/if \(this\.needKeyframe\) \{[\s\S]{0,400}if \(!keyframe\) \{[\s\S]{0,200}#requestKeyframe\(\)[\s\S]{0,40}return/.test(client), 'the panel drops deltas until a keyframe arrives')
 check(/this\.needKeyframe = true[\s\S]{0,120}#requestKeyframe/.test(client), 'a decode failure asks for a fresh keyframe')
+check(
+  /decodeQueueSize > MAX_DECODE_QUEUE[\s\S]{0,600}this\.needKeyframe = true/.test(client),
+  'dropping a unit for backlog closes the gate again, so a dropped keyframe cannot be followed by deltas',
+)
+check(
+  /decoderRebuilds/.test(client) && /#configure\(cached\)/.test(client),
+  'a fatal decoder error rebuilds from the cached description instead of wedging',
+)
 
 // The host must not replay a stale picture to a joiner.
 const stream = readFileSync(new URL('../lib/stream.js', import.meta.url), 'utf8')
