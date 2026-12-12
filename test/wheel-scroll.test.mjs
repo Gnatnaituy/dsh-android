@@ -34,7 +34,16 @@ check(
   /window\.addEventListener\('wheel', onWheel, \{ passive: false, capture: true \}\)/.test(source),
   'the wheel listener is on window in the capture phase, ahead of any greedy ancestor',
 )
-check(/stage\.contains\(event\.target\)/.test(source), 'only wheels over the picture are claimed')
+check(
+  /composedPath\(\)/.test(source) && /path\.indexOf\(stage\)/.test(source),
+  'the target is found through composedPath, so a shadow boundary cannot hide it',
+)
+check(/stage\.contains\(event\.target\)/.test(source), 'a plain DOM falls back to contains()')
+check(
+  /hoveringStageRef\.current \|\|/.test(source) && /onPointerEnter/.test(source) && /onPointerLeave/.test(source),
+  'a wheel is also claimed while the pointer is over the picture, whatever the target says',
+)
+check(/wheelSeenRef\.current \+= 1/.test(source), 'claimed wheels are counted so interception can be verified')
 check(/event\.stopPropagation\(\)/.test(source), 'a claimed wheel does not also scroll the panel')
 check(/passive: false/.test(source), 'the listener is non-passive, so the page cannot scroll underneath')
 check(/wheelScrollBy\(pixels\)/.test(source), 'a wheel event drives the scroll gesture')
