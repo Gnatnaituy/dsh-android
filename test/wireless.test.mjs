@@ -90,6 +90,11 @@ if (physical === undefined) {
     const afterSwitch = await invoke('state')
     const wirelessDevice = afterSwitch.devices.find((device) => device.serial === enabled.serial)
     check(wirelessDevice?.online === true, 'the device is online over the network')
+    // The pane samples this to show the link quality, because a Wi-Fi link is the
+    // usual explanation for "it feels laggy" while the median still looks fine.
+    const probe = await invoke('link.probe', { serial: enabled.serial })
+    check(probe.ok === true && Number(probe.rtt) > 0, `a link probe answers over the network (${probe.rtt} ms via ${probe.via})`)
+
     const info = await invoke('screen.size', { serial: enabled.serial })
     const size = info.ok === true && info.size !== undefined ? `${info.size.width}x${info.size.height}` : 'none'
     check(info.ok === true && info.size?.width > 0, `commands run over Wi-Fi (${size})`)
