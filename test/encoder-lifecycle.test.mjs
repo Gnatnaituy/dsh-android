@@ -62,5 +62,35 @@ const after = encoderCount()
 console.log(`  encoders on device: before ${before}, after ${after}`)
 check(after <= before, `no encoder accumulated (${before} → ${after})`)
 
+// A host that dies without unloading leaves its encoder behind, and a leaked
+// encoder holds the phone's encoder so the next session cannot start one. The pid
+// file names the host process, so a file whose host is gone is stale: the next
+// session must kill that encoder and clear the file.
+const deadHost = 4_194_303
+let hostIsGone = false
+try {
+  process.kill(deadHost, 0)
+} catch (error) {
+  hostIsGone = error.code === 'ESRCH'
+}
+check(hostIsGone, `the stand-in host pid is free (${deadHost})`)
+run('nohup screenrecord --output-format=h264 --size 480x1054 --time-limit 0 - > /dev/null 2>&1 &')
+await sleep(600)
+const leakedPid = (run('ps -A | grep "[s]creenrecord" | tail -1 | awk "{print \\$2}"') || '').trim()
+const staleFile = `/data/local/tmp/dsh-screenrecord-STALE-${deadHost}.pid`
+if (leakedPid !== '' && /^\d+$/.test(leakedPid)) {
+  run(`echo ${leakedPid} > ${staleFile}`)
+  check(run(`cat ${staleFile}`) === leakedPid, `a leaked encoder was recorded (${leakedPid})`)
+  const sweeper = new DeviceStream({ serial: SERIAL, logger: { info() {}, warn() {} } })
+  await sweeper.start({ width: 480 })
+  await sleep(900)
+  sweeper.dispose('sweep')
+  await sleep(600)
+  check(run(`test -d /proc/${leakedPid} && echo alive || echo gone`) === 'gone', 'the next session kills the leaked encoder')
+  check(run(`ls ${staleFile} 2>/dev/null || echo gone`) === 'gone', 'and clears its pid file')
+} else {
+  check(false, 'could not create a leaked encoder to sweep')
+}
+
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)

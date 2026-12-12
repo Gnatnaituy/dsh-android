@@ -99,8 +99,11 @@ try {
   check(Array.isArray(state.dimSerials) && state.dimSerials.includes(SERIAL), 'the dimmed serial is listed for a pane showing another device')
 
   // Content must be untouched: the point is a dark panel, not a dark picture.
-  const stillCaptures = shell('screencap -p').length > 0
-  check(stillCaptures, 'the screen still captures while dimmed')
+  // Capture to a device-side file: piping a multi-megabyte PNG back through adb
+  // as text hits the subprocess buffer limit and would fail for the wrong reason.
+  const capturedBytes = Number(shell('screencap -p /data/local/tmp/dsh-dim-check.png && stat -c %s /data/local/tmp/dsh-dim-check.png'))
+  shell('rm -f /data/local/tmp/dsh-dim-check.png')
+  check(capturedBytes > 10_000, `the screen still captures while dimmed (${capturedBytes} bytes)`)
 
   const again = await invoke('screen.dim', { serial: SERIAL, dim: true })
   check(again.ok === true && again.already === true, 'dimming twice is a no-op')
