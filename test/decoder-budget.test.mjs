@@ -101,7 +101,12 @@ function flushPaints() {
   for (const fn of queue) fn()
 }
 
-const H264Stream = new Function('STALL_MS', 'WATCHDOG_TICK_MS', `${classSource}\nreturn H264Stream`)(3000, 1000)
+const H264Stream = new Function(
+  'STALL_MS',
+  'WATCHDOG_TICK_MS',
+  'MAX_DECODE_QUEUE',
+  `${classSource}\nreturn H264Stream`,
+)(3000, 1000, 6)
 
 const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() {} }) }
 const states = []
@@ -127,7 +132,7 @@ check(stream.dropped === 0, 'no drop after painting')
 
 // --- Case 2: a real drop resynchronises ---------------------------------------
 socket.sent.length = 0
-decoder.decodeQueueSize = 30
+decoder.decodeQueueSize = 10
 decoder.decoded.length = 0
 socket.onmessage({ data: keyframeHead.buffer })
 check(stream.dropped === 1, `a backlogged unit counts as dropped (${stream.dropped})`)

@@ -1,0 +1,136 @@
+/**
+ * The host's frame stamp and the panel's measured latency.
+ *
+ * "Still a bit laggy" is not actionable without a number, and frame counts cannot
+ * produce one. The host prefixes each access unit with the epoch-millis time it
+ * was written; the panel runs on the same machine, so subtracting it yields the
+ * real transport-plus-decode latency.
+ *
+ * The stamp must be invisible to normal decoding, which is why the receiver
+ * detects it instead of assuming it: an Annex-B unit always begins with a zero
+ * byte, an epoch timestamp never does.
+ */
+import { readFileSync } from 'node:fs'
+import { DeviceStream } from '../lib/stream.js'
+
+let failures = 0
+function check(condition, message) {
+  if (!condition) failures += 1
+  console.log(`${condition ? 'ok  ' : 'FAIL'} ${message}`)
+}
+
+// --- host side -----------------------------------------------------------------
+const stream = new DeviceStream({ serial: 'none', logger: { info() {}, warn() {} } })
+const delivered = []
+const subscriber = { sendBytes: (bytes) => delivered.push(Buffer.from(bytes)), sendJson() {}, close() {} }
+stream.attach(subscriber)
+check(delivered.length === 0, 'attaching to an empty session delivers nothing')
+
+// Feed a minimal access unit directly through the private path via the public
+// splitter: emit one picture and inspect what the subscriber received.
+stream['_AnnexBSplitterProbe'] = true
+const unit = Buffer.from([0, 0, 0, 1, 0x65, 0x88])
+// `#emit` is private; the observable contract is what attach replays, so drive it
+// the same way the encoder does.
+stream.subscribers?.add?.(subscriber)
+const before = Date.now()
+stream['#emit'] // eslint-safety: private, cannot call
+// Use the documented route instead: a real byte stream through the splitter.
+const splitter = stream.splitter
+const emitted = splitter.push(Buffer.concat([unit, Buffer.from([0, 0, 0, 1, 0x41, 0x9a, 0x00, 0x00, 0, 1, 0x41, 0x9a])]))
+check(emitted.length >= 1, `the splitter yields a picture (${emitted.length})`)
+
+// Replay path: stash a parameter set and unit, then let attach stamp them.
+const rawUnit = Buffer.from([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x32, 0, 0, 0, 1, 0x68, 0xea, 0, 0, 0, 1, 0x65, 0x88])
+stream.parameterSets = rawUnit
+stream.lastFrame = rawUnit
+delivered.length = 0
+const replayStart = Date.now()
+stream.attach(subscriber)
+const stamped = delivered.filter((item) => item.length > rawUnit.length)
+check(stamped.length >= 1, `replayed pictures carry the stamp (${stamped.length} of ${delivered.length})`)
+if (stamped.length > 0) {
+  const first = stamped[0]
+  check(first.length === 8 + rawUnit.length, 'the stamp adds exactly eight bytes')
+  check(first.subarray(8).equals(rawUnit), 'the access unit follows the stamp unchanged')
+  const stamp = Number(first.readBigUInt64BE(0))
+  check(Math.abs(stamp - replayStart) < 2000, `the stamp is the send time (${stamp})`)
+  check(stamp < before + 60_000, 'the stamp is not in the future')
+}
+stream.dispose('test')
+
+// --- receiver side -------------------------------------------------------------
+const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+const start = source.indexOf('class H264Stream {')
+const end = source.indexOf('    // ----------------------------------------------------------------- panel')
+const classSource = source.slice(start, end)
+
+class FakeDecoder {
+  constructor({ output }) {
+    this.output = output
+    this.state = 'unconfigured'
+    this.decodeQueueSize = 0
+  }
+  configure() { this.state = 'configured' }
+  decode() {}
+  close() { this.state = 'closed' }
+}
+class FakeSocket {
+  static instances = []
+  constructor() { this.readyState = 1; FakeSocket.instances.push(this); setTimeout(() => this.onopen?.(), 0) }
+  send() {}
+  close() { this.readyState = 3 }
+}
+globalThis.VideoDecoder = class extends FakeDecoder {
+  constructor(options) { super(options); globalThis.__decoder = this }
+  configure(config) { super.configure(); globalThis.__config = config }
+}
+globalThis.EncodedVideoChunk = class { constructor(o) { Object.assign(this, o) } }
+globalThis.WebSocket = FakeSocket
+globalThis.WebSocket.OPEN = 1
+globalThis.performance = { now: () => Date.now() }
+globalThis.window = { location: { protocol: 'http:', host: 'h' }, localStorage: { getItem: () => null, setItem() {} } }
+globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }) }) }
+globalThis.fetch = async () => ({ ok: false, status: 404, body: null })
+let paints = []
+globalThis.requestAnimationFrame = (fn) => { paints.push(fn); return paints.length }
+const flush = () => { const q = paints; paints = []; for (const fn of q) fn() }
+
+const H264Stream = new Function('STALL_MS', 'WATCHDOG_TICK_MS', 'MAX_DECODE_QUEUE', `${classSource}\nreturn H264Stream`)(3000, 1000, 6)
+const canvas = { width: 0, height: 0, getContext: () => ({ drawImage() {} }) }
+const states = []
+const client = new H264Stream(canvas, { onState: (state) => states.push(state), onDescription: () => {} })
+client.open({ websocket: 'ws://h/dsh-android/stream', http: '', keyframe: '' })
+await new Promise((resolve) => setTimeout(resolve, 10))
+const socket = FakeSocket.instances[0]
+socket.onmessage({ data: JSON.stringify({ type: 'configure', width: 720, height: 1582, codec: 'avc1.640032', stamped: true }) })
+check(globalThis.__config?.hardwareAcceleration === 'prefer-hardware', 'the decoder asks for hardware acceleration')
+
+// A stamped unit: 8-byte send time, then an Annex-B picture.
+const picture = Buffer.from([0, 0, 0, 1, 0x65, 0x88])
+const header = Buffer.alloc(8)
+header.writeBigUInt64BE(BigInt(Date.now() - 42), 0)
+socket.onmessage({ data: new Uint8Array(Buffer.concat([header, picture])) })
+globalThis.__decoder.output({ close() {} })
+flush()
+const paint = states.filter((state) => state.phase === 'paint').at(-1)
+check(paint !== undefined && paint.latency >= 40, `the paint reports host→paint latency (${paint?.latency} ms)`)
+
+// A peer that never negotiates stamping must still decode bare units: the framing
+// is opt-in precisely so an older host keeps working.
+const bareStates = []
+const bare = new H264Stream(canvas, { onState: (state) => bareStates.push(state), onDescription: () => {} })
+bare.open({ websocket: 'ws://h/dsh-android/stream', http: '', keyframe: '' })
+await new Promise((resolve) => setTimeout(resolve, 10))
+const bareSocket = FakeSocket.instances.at(-1)
+bareSocket.onmessage({ data: JSON.stringify({ type: 'configure', width: 720, height: 1582, codec: 'avc1.640032' }) })
+bareSocket.onmessage({ data: new Uint8Array(picture) })
+globalThis.__decoder.output({ close() {} })
+flush()
+check(bareStates.some((state) => state.phase === 'paint'), 'a host that does not stamp still decodes')
+check(bare.sentAt === 0, 'no stamp means no send time, so latency stays unknown')
+bare.close()
+client.close()
+
+console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
+process.exit(failures === 0 ? 0 : 1)
