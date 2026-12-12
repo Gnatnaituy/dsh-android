@@ -36,13 +36,25 @@ import java.lang.reflect.Method;
  * the `shell` user, exactly like `adb shell input`.
  */
 public final class Injector {
-  /** INJECT_INPUT_EVENT_MODE_ASYNC: do not block on the app's input queue. */
-  private static final int INJECT_ASYNC = 2;
+  /**
+   * INJECT_INPUT_EVENT_MODE_ASYNC: do not block on the app's input queue.
+   *
+   * The three modes are ASYNC = 0, WAIT_FOR_RESULT = 1, WAIT_FOR_FINISH = 2. This
+   * used to be 2, which blocks until the event has finished dispatching — up to the
+   * injection timeout when the app's input queue is stuck, defeating the point of a
+   * low-latency injector.
+   */
+  private static final int INJECT_ASYNC = 0;
 
   private static Object inputManager;
   private static Method inject;
   private static long downTime = 0;
   private static boolean reportedError = false;
+  private static String lastError = "";
+  /** Whether a finger is currently down, so it can always be lifted on exit. */
+  private static boolean pressed = false;
+  private static float lastX = 0.5f;
+  private static float lastY = 0.5f;
 
   public static void main(String[] args) throws Exception {
     if (!bind()) {
@@ -99,7 +111,21 @@ public final class Injector {
       } else {
         continue;
       }
+      if (action == MotionEvent.ACTION_DOWN) {
+        pressed = true;
+      } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        pressed = false;
+      }
+      lastX = x;
+      lastY = y;
       send(action, x, y, downTime, now);
+    }
+    // Leaving with a finger down would leave the device holding a touch until it is
+    // interrupted, so the gesture is cancelled at its last position first.
+    if (pressed) {
+      long now = SystemClock.uptimeMillis();
+      send(MotionEvent.ACTION_CANCEL, lastX, lastY, downTime, now);
+      pressed = false;
     }
   }
 
@@ -133,11 +159,13 @@ public final class Injector {
       inject.invoke(inputManager, event, INJECT_ASYNC);
       event.recycle();
     } catch (Throwable error) {
-      // Report once: a device that refuses injection would otherwise flood the
-      // pipe with identical errors for every event.
-      if (!reportedError) {
+      // Report once per distinct failure: a device that refuses injection would
+      // otherwise flood the pipe, but a different failure must still be visible.
+      String message = error.getClass().getSimpleName() + ": " + error.getMessage();
+      if (!reportedError || !message.equals(lastError)) {
         reportedError = true;
-        System.out.println("ERR " + error.getClass().getSimpleName() + ": " + error.getMessage());
+        lastError = message;
+        System.out.println("ERR " + message);
         System.out.flush();
       }
     }

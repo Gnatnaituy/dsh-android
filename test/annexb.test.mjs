@@ -9,7 +9,7 @@
  * Usage: node test/annexb.test.mjs [path/to/stream.h264]
  */
 import { readFileSync, existsSync } from 'node:fs'
-import { AnnexBSplitter, describeAccessUnit, NAL } from '../lib/annexb.js'
+import { AnnexBSplitter, describeAccessUnit, NAL, parseSps } from '../lib/annexb.js'
 
 const path = process.argv[2] ?? '/tmp/live.h264'
 if (!existsSync(path)) {
@@ -135,4 +135,62 @@ try {
 }
 
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
+// --- SPS profile coverage -------------------------------------------------------
+// Only high profiles carry the chroma/bit-depth block after
+// `seq_parameter_set_id`. Reading it unconditionally shifted every later field for
+// Baseline and Main streams — a 640x368 Baseline stream parsed as 16x16, which the
+// panel would size the canvas to. The shipped fixture is High profile, so this went
+// unnoticed.
+function buildSps(profileIdc, widthMbsMinus1, heightMapUnitsMinus1) {
+  const bits = []
+  const u = (count, value) => {
+    for (let i = count - 1; i >= 0; i -= 1) bits.push((value >> i) & 1)
+  }
+  const ue = (value) => {
+    const n = value + 1
+    const len = Math.floor(Math.log2(n))
+    u(len, 0)
+    u(len + 1, n)
+  }
+  u(8, profileIdc)
+  u(8, 0) // constraint flags
+  u(8, 31) // level_idc
+  ue(0) // seq_parameter_set_id
+  // High profiles carry the chroma/bit-depth block; Baseline and Main do not.
+  if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profileIdc)) {
+    ue(1) // chroma_format_idc = 4:2:0
+    ue(0) // bit_depth_luma_minus8
+    ue(0) // bit_depth_chroma_minus8
+    u(1, 0) // qpprime_y_zero_transform_bypass_flag
+    u(1, 0) // seq_scaling_matrix_present_flag
+  }
+  ue(0) // log2_max_frame_num_minus4
+  ue(0) // pic_order_cnt_type
+  ue(0) // log2_max_pic_order_cnt_lsb_minus4
+  ue(1) // max_num_ref_frames
+  u(1, 0) // gaps_in_frame_num_value_allowed_flag
+  ue(widthMbsMinus1)
+  ue(heightMapUnitsMinus1)
+  u(1, 1) // frame_mbs_only_flag
+  u(1, 1) // direct_8x8_inference_flag
+  u(1, 0) // frame_cropping_flag
+  u(1, 0) // vui_parameters_present_flag
+  const bytes = []
+  for (let i = 0; i < bits.length; i += 8) {
+    let byte = 0
+    for (let j = 0; j < 8; j += 1) byte = (byte << 1) | (bits[i + j] ?? 0)
+    bytes.push(byte)
+  }
+  return Buffer.from(bytes)
+}
+
+for (const [profile, name] of [[66, 'Baseline'], [77, 'Main'], [100, 'High']]) {
+  const sps = buildSps(profile, 39, 22) // 640x368
+  const parsed = parseSps(sps, 0)
+  check(
+    parsed !== undefined && parsed.width === 640 && parsed.height === 368,
+    `${name} profile SPS parses to 640x368 (got ${parsed?.width}x${parsed?.height})`,
+  )
+}
+
 process.exit(failures === 0 ? 0 : 1)
