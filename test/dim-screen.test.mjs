@@ -94,8 +94,9 @@ try {
   check(readSetting('system screen_brightness') === '0', 'the panel brightness is zero')
   check(readSetting('system screen_brightness_mode') === '0', 'adaptive brightness is off, so it cannot undo the dim')
 
-  const state = await invoke('state')
+  const state = await invoke('state', { serial: SERIAL })
   check(state.dim === true, 'the panel reports the dimmed state so a reload keeps the toggle on')
+  check(Array.isArray(state.dimSerials) && state.dimSerials.includes(SERIAL), 'the dimmed serial is listed for a pane showing another device')
 
   // Content must be untouched: the point is a dark panel, not a dark picture.
   const stillCaptures = shell('screencap -p').length > 0
@@ -118,8 +119,8 @@ try {
     check(readSetting('global stay_on_while_plugged_in') === originalStayOn, 'stay-awake restored')
   }
 
-  const stateAfter = await invoke('state')
-  check(stateAfter.dim === false, 'the dimmed state clears')
+  const stateAfter = await invoke('state', { serial: SERIAL })
+  check(stateAfter.dim === false && stateAfter.dimSerials.length === 0, 'the dimmed state clears')
 } finally {
   await restoreAll()
 }

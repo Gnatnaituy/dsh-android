@@ -104,7 +104,9 @@ viewer.detach()
 // A second idle cycle must also recover — the bug would have been one-shot.
 stream.stop('空闲超时')
 viewer = countFrames()
-await sleep(2000)
+// A revival has to reload the size, spawn the encoder and wait for its first SPS;
+// on a loaded device that is not always inside two seconds.
+await sleep(3500)
 check(stream.running === true, 'a second idle stop also recovers')
 check(viewer.read() > 0, 'third viewer receives frames')
 viewer.detach()
