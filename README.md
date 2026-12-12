@@ -40,11 +40,39 @@ adb exec-out screenrecord --output-format=h264 -   →  stdout 上的 Annex-B �
 - **新帧覆盖旧帧**：解码完的多帧只画最后一帧。补画积压会显示"已经发生过的动作"，在高帧率下反而更明显地表现为延迟。
 - `decodeQueueSize > 24` 时丢帧而不是堆积：积压是延迟可见的一半。
 
-## 拖动为什么能跟着鼠标
+## 为什么不用 sendevent，以及最终怎么做到的
 
-`input swipe` 是**一条命令执行完整个手势**，所以松手之前设备根本不知道有这回事——画面只能在释放后滚动。要跟着鼠标，必须把触摸拆成增量事件（down / move… / up）逐条注入。
+`sendevent` 直写 evdev 只需亚毫秒，但在这台设备上**无根做不到**：
 
-无 Root 情况下唯一的路是 `input motionevent`，而它**每条命令都要在设备上拉起一个 JVM**，实测约 33 ms。于是：
+| 途径 | 结果 |
+|---|---|
+| `sendevent /dev/input/eventX` | `Permission denied` —— SELinux 禁止 shell 写 `input_device` |
+| `/dev/uinput`（可创建虚拟触摸设备） | 打不开（DAC 组是 `net_bt_admin`，shell 虽在组内，SELinux 仍拒绝） |
+| `su` / `adb root` | 量产版本不可用，`SELinux: Enforcing` |
+
+绕过 SELinux 需要 root，没有。但**贵的那一步不是 binder 调用，而是每次调用外面的 JVM**：`input motionevent` 每条命令都要在设备上启动一个 `app_process`（≈33 ms）。
+
+所以答案不是绕过权限，而是**只启动一次**：让一个常驻的 `app_process` 持有那条 binder 连接，宿主把事件写进它的 stdin。
+
+| 方式 | 每次触摸 | 吞吐 |
+|---|---|---|
+| `input motionevent` | 33 ms | ~30/s |
+| **常驻注入进程** | **0.64 ms** | **~1550/s** |
+
+实现要点：
+
+- `resources/injector/Injector.java` 通过反射拿到 `android.hardware.input.IInputManager`（和 `input` 命令走同一条路，所以 shell 有权调用；`app_process` 也不受隐藏 API 限制）
+- 编译成 `resources/injector/injector.dex`（约 4 KB），随包分发，安装时无需任何工具链
+- `node tools/build-injector.mjs` 可从源码重建；`--check` 校验仓库里的 dex 是否过期
+- 启动时若设备上已有同尺寸的 dex 就不重复推送；`Q` 退出，`ERR <msg>` 回报异常
+- **失败自动回退**：注入器起不来（老系统、策略更严的设备等）就退回 `input motionevent`，只是回到 30Hz
+- 后端在串流接入时通过 `{type:"touch"}` 告知面板：走注入器时拖动节流从 33 ms 提到 **8 ms**（约 125Hz），HUD 的"触摸"一行也会显示当前是"注入"还是"回退"
+
+**同时修掉一个泄漏**：只杀本地 `adb` 客户端并不会结束设备端的 `screenrecord`，一次测试跑下来留了 **11 个**编码器进程。现在每次启动把 pid 写到设备上（`/data/local/tmp/dsh-screenrecord-<serial>.pid`），停止时校验 `/proc/<pid>/cmdline` 含 `screenrecord` 后再精确 kill，避免误杀复用的 pid。
+
+### 拖动为什么能跟着鼠标
+
+`input swipe` 是**一条命令执行完整个手势**，所以松手之前设备根本不知道有这回事——画面只能在释放后滚动。要跟着鼠标，必须把触摸拆成增量事件（down / move… / up）逐条注入，见上一节。于是：
 
 - 按下后**立即**发 `DOWN`（或按住/移动超过阈值时接管），画面立刻进入按下态
 - 移动按 **~30 Hz 节流**推送（设备能消化的上限），只保留最新位置——历史位置没有意义，重放只会制造延迟

@@ -13,6 +13,7 @@
 import { createServer } from 'node:http'
 import { apply } from '../lib/index.js'
 import { dispatchedCount, closeChannels, warmChannel } from '../lib/input-channel.js'
+import { injectorFor, stopInjectors, warmInjector } from '../lib/touch-injector.js'
 import { screenSize } from '../lib/device-ops.js'
 
 const SERIAL = process.env.ANDROID_SERIAL ?? ''
@@ -62,6 +63,18 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 origin = `http://127.0.0.1:${server.address().port}`
 
+
+/**
+ * Touch events delivered so far, across both backends.
+ *
+ * Fast touches go to the device-side injector and never touch the adb channel, so
+ * counting the channel alone would read zero while events were flowing.
+ * @returns {number} events delivered.
+ */
+function touchEvents() {
+  return dispatchedCount(SERIAL) + (injectorFor(SERIAL).snapshot().events ?? 0)
+}
+
 async function invoke(method, params = {}) {
   const response = await fetch(`${origin}/dsh-android/invoke`, {
     method: 'POST',
@@ -88,9 +101,11 @@ if (SERIAL === '') {
   // attaches (see the stream route); reproduce both so this measures the steady
   // state a user experiences rather than a cold start.
   warmChannel(SERIAL)
+  // Bring up the fast injector too, exactly as the pane attach does.
+  await warmInjector(SERIAL, { info() {}, warn() {} })
   await screenSize(SERIAL)
   await new Promise((resolve) => setTimeout(resolve, 900))
-  const before = dispatchedCount(SERIAL)
+  const before = touchEvents()
   const timings = []
   for (let i = 0; i < 6; i += 1) {
     const start = process.hrtime.bigint()
@@ -100,10 +115,10 @@ if (SERIAL === '') {
   }
   // A cold channel queues writes until its shell is up, so give the queue a
   // moment to flush before insisting every tap actually reached the device.
-  let after = dispatchedCount(SERIAL)
+  let after = touchEvents()
   for (let waited = 0; waited < 1500 && after - before < 6; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100))
-    after = dispatchedCount(SERIAL)
+    after = touchEvents()
   }
   const sorted = [...timings].sort((a, b) => a - b)
   const median = sorted[Math.floor(sorted.length / 2)]
@@ -124,6 +139,7 @@ if (SERIAL === '') {
 }
 
 closeChannels()
+stopInjectors()
 server.close()
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)

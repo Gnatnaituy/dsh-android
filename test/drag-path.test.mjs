@@ -10,6 +10,7 @@
 import { createServer } from 'node:http'
 import { apply } from '../lib/index.js'
 import { dispatchedCount, closeChannels } from '../lib/input-channel.js'
+import { injectorFor, stopInjectors, warmInjector } from '../lib/touch-injector.js'
 
 const SERIAL = process.env.ANDROID_SERIAL ?? ''
 let failures = 0
@@ -61,15 +62,26 @@ async function invoke(method, params = {}) {
   return response.json()
 }
 
-/** Wait until the channel has dispatched at least `wanted` commands. */
+/** Wait until at least `wanted` touch events have been delivered. */
 async function waitDispatched(wanted, timeoutMs = 4000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (dispatchedCount(SERIAL) >= wanted) return true
+    if (touchEvents() >= wanted) return true
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   return false
 }
+/**
+ * Touch events delivered so far, across both backends.
+ *
+ * Fast touches go to the device-side injector and never touch the adb channel, so
+ * counting the channel alone would read zero while events were flowing.
+ * @returns {number} events delivered.
+ */
+function touchEvents() {
+  return dispatchedCount(SERIAL) + (injectorFor(SERIAL).snapshot().events ?? 0)
+}
+
 
 check((await invoke('state')).ok === true, 'the panel API answers')
 check(routes.has('/dsh-android/invoke'), 'the invoke route is registered')
@@ -79,10 +91,12 @@ if (SERIAL === '') {
 } else {
   const started = await invoke('stream.start', { serial: SERIAL, width: 480 })
   check(started.ok === true, `a stream is bound (${started.error ?? 'ok'})`)
+  // The pane attach warms the injector; do the same so the fast path is exercised.
+  await warmInjector(SERIAL, { info() {}, warn() {} })
   await new Promise((resolve) => setTimeout(resolve, 900))
 
   // Down, a few moves, up — the shape of a real drag.
-  const before = dispatchedCount(SERIAL)
+  const before = touchEvents()
   const start = await invoke('input.drag.start', { serial: SERIAL, x: 0.5, y: 0.7 })
   check(start.ok === true, 'a drag starts on press')
   for (let i = 1; i <= 4; i += 1) {
@@ -92,20 +106,17 @@ if (SERIAL === '') {
   // A repeated position must not cost a device-side JVM. The channel is
   // fire-and-forget, so let the moves above drain before taking the baseline.
   check(await waitDispatched(before + 5), 'down and the four moves were dispatched')
-  const dispatchedBeforeRepeat = dispatchedCount(SERIAL)
+  const dispatchedBeforeRepeat = touchEvents()
   await invoke('input.drag.move', { serial: SERIAL, x: 0.5, y: 0.7 - 4 * 0.05 })
   await new Promise((resolve) => setTimeout(resolve, 200))
-  check(
-    dispatchedCount(SERIAL) === dispatchedBeforeRepeat,
-    'a move to the same pixel is not re-sent',
-  )
+  check(touchEvents() === dispatchedBeforeRepeat, 'a move to the same pixel is not re-sent')
   const end = await invoke('input.drag.end', { serial: SERIAL, x: 0.5, y: 0.5 })
   check(end.ok === true, 'the drag ends on release')
-  check(await waitDispatched(before + 6), `down/moves/up all reached the device (${dispatchedCount(SERIAL) - before})`)
+  check(await waitDispatched(before + 6), `down/moves/up all reached the device (${touchEvents() - before})`)
 
   // A release with no recorded session still sends UP: a stray UP is ignored,
   // a missing one hangs the touch.
-  const strayBefore = dispatchedCount(SERIAL)
+  const strayBefore = touchEvents()
   const stray = await invoke('input.drag.end', { serial: SERIAL, x: 0.5, y: 0.5 })
   check(stray.ok === true, 'a stray release is accepted')
   check(await waitDispatched(strayBefore + 1), 'a stray release still lifts the finger')
@@ -126,6 +137,7 @@ if (SERIAL === '') {
 }
 
 closeChannels()
+stopInjectors()
 server.close()
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)
