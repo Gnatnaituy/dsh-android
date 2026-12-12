@@ -44,6 +44,9 @@ ${css}
     <div class="dsh-android-menuGroup">连接方式</div>
     <div class="dsh-android-menuItem"><span class="dsh-android-menuLabel">启用无线连接</span><span class="dsh-android-menuHint">adb tcpip，同一 Wi-Fi 即可</span></div>
     <div class="dsh-android-menuGroup">PKB110</div>
+    <div class="dsh-android-menuItem"><span class="dsh-android-menuLabel">PKB110 · Wi-Fi</span></div>
+    <div class="dsh-android-menuGroup">待授权 / 离线</div>
+    <div class="dsh-android-menuItem"><span class="dsh-android-menuLabel">203.0.113.1:12345</span><span class="dsh-android-menuHint">offline</span></div>
   </div>
 </div>
 <script>
@@ -133,11 +136,18 @@ try {
       const d = document.getElementById('device').getBoundingClientRect()
       const m = document.getElementById('menu').getBoundingClientRect()
       const p = document.getElementById('pane').getBoundingClientRect()
-      return { device: { left: d.left, width: d.width }, menu: { left: m.left, width: m.width }, pane: { width: p.width } }
+      const overflow = Math.max(
+        0,
+        ...[...document.querySelectorAll('.dsh-android-menuItem')].map((item) => item.scrollWidth - item.clientWidth),
+      )
+      return { device: { left: d.left, width: d.width }, menu: { left: m.left, width: m.width }, pane: { width: p.width }, overflow }
     })()`)
     check(Math.abs(box.menu.width - box.device.width) <= 1, `at ${width}px the menu is as wide as the selector (${Math.round(box.menu.width)} vs ${Math.round(box.device.width)})`)
     check(Math.abs(box.menu.left - box.device.left) <= 1, `at ${width}px the menu starts at the selector's left edge (${Math.round(box.menu.left)} vs ${Math.round(box.device.left)})`)
     check(box.menu.width <= box.pane.width, `at ${width}px the menu stays inside the pane`)
+    // A long serial plus a state hint must not push the menu sideways; the row has
+    // to fit the width the selector gave it.
+    check(box.overflow <= 1, `at ${width}px no row overflows horizontally (${box.overflow}px)`)
   }
 } finally {
   ws.close()

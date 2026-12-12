@@ -104,8 +104,27 @@ const encoders = () => {
   }
 }
 
+/** Live (non-zombie) encoders on the device, to spot another host using it. */
+const liveEncoders = () => {
+  const target = wireless?.serial ?? wired?.serial ?? SERIAL
+  try {
+    const listing = execFileSync(adb, ['-s', target, 'shell', 'ps -A | grep "[s]creenrecord"'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return listing.split(/\r?\n/).filter((line) => line.trim() !== '' && !line.trim().endsWith('[screenrecord]')).length
+  } catch {
+    return 0
+  }
+}
+
 if (wired === undefined || wireless === undefined) {
   console.log('  只有一种传输在线，跳过切换测试')
+} else if (liveEncoders() > 0) {
+  // A phone encodes one capture at a time. If another host is already streaming it
+  // (a running DSH panel, for instance), this test would be measuring that conflict
+  // rather than the switch, so it steps aside.
+  console.log('  设备上已有编码器在运行（另一个宿主正在串流），跳过切换测试')
 } else {
   const before = encoders()
   console.log(`  USB ${wired.serial} | Wi-Fi ${wireless.serial} | encoders ${before}`)
