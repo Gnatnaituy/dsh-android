@@ -43,7 +43,9 @@ check(
   /hoveringStageRef\.current \|\|/.test(source) && /onPointerEnter/.test(source) && /onPointerLeave/.test(source),
   'a wheel is also claimed while the pointer is over the picture, whatever the target says',
 )
-check(/wheelSeenRef\.current \+= 1/.test(source), 'claimed wheels are counted so interception can be verified')
+check(/wheelSeenRef\.current \+= 1/.test(source), 'every wheel the window sees is counted before the guard')
+check(/wheelClaimedRef\.current \+= 1/.test(source), 'claimed wheels are counted separately, so both can be reported')
+check(/wheel listener ready/.test(source), 'the listener announces itself on the console')
 check(/event\.stopPropagation\(\)/.test(source), 'a claimed wheel does not also scroll the panel')
 check(/passive: false/.test(source), 'the listener is non-passive, so the page cannot scroll underneath')
 check(/wheelScrollBy\(pixels\)/.test(source), 'a wheel event drives the scroll gesture')
