@@ -47,7 +47,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/annexb.test.mjs test/fixtures/stream.h264 && node test/websocket.test.mjs && node test/host.test.mjs && node test/http-stream.test.mjs && node test/stream-lifecycle.test.mjs && node test/fit-size.test.mjs && node test/fit-render.test.mjs && node test/toolbar-layout.test.mjs",
+    "test": "node test/annexb.test.mjs test/fixtures/stream.h264 && node test/websocket.test.mjs && node test/host.test.mjs && node test/http-stream.test.mjs && node test/stream-lifecycle.test.mjs && node test/fit-size.test.mjs && node test/fit-render.test.mjs && node test/toolbar-layout.test.mjs && node test/decoder-budget.test.mjs",
     "test:device": "ANDROID_SERIAL=${ANDROID_SERIAL:-$(adb devices | sed -n 2p | cut -f1)} node test/stream-lifecycle.test.mjs"
   }
 }
