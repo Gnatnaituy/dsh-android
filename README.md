@@ -34,6 +34,7 @@ adb exec-out screenrecord --output-format=h264 -   →  stdout 上的 Annex-B �
 - 解码器设 `optimizeForLatency: true`，且**不**给 `description` —— 没有它就是 Annex-B，设备内联的 SPS/PPS 直接可用，不必编造 avcC。
 - **新帧覆盖旧帧**：解码完的多帧只画最后一帧。补画积压只会显示"已经发生过的动作"。
 - 解码积压上限 6 帧：120 fps 下 24 帧的积压就是 200 ms，而 6 帧只留一帧的余量。
+- **中途加入先等关键帧**：新观众的解码器必须先看到 IDR。宿主会为它请求一次关键帧，并在那个关键帧到达前扣住 delta 帧；面板同样自保——解码器重建后未见关键帧前直接丢弃 delta。重放"最新画面"是错误的：那几乎总是 P 帧，解码器会报 `A key frame is required after configure()`。
 
 ### 每帧带时间戳
 
@@ -297,7 +298,7 @@ node tools/install.mjs --uninstall
 npm test
 ```
 
-18 套，全部可对着真机跑（没有设备时相关套件自动降级为结构检查）：
+19 套，全部可对着真机跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -314,6 +315,7 @@ npm test
 | `menu-width` | 设备下拉与选择器等宽同左边缘，面板缩放后仍然对齐 |
 | `decoder-budget` | 合并与中断分开计数，中断会请求关键帧 |
 | `latency-stamp` | 时间戳协商与延迟测量，未协商的旧宿主仍可解码 |
+| `keyframe-gate` | 中途加入只收关键帧及之后的单元；面板丢弃关键帧前的 delta |
 | `input-path` / `drag-path` | 点击与拖动不重新枚举设备、同像素不重发、松开必落 UP |
 | `injector` | 注入器启动、400 事件写入耗时、拖动确实改变画面 |
 

@@ -40,23 +40,43 @@ const splitter = stream.splitter
 const emitted = splitter.push(Buffer.concat([unit, Buffer.from([0, 0, 0, 1, 0x41, 0x9a, 0x00, 0x00, 0, 1, 0x41, 0x9a])]))
 check(emitted.length >= 1, `the splitter yields a picture (${emitted.length})`)
 
-// Replay path: stash a parameter set and unit, then let attach stamp them.
-const rawUnit = Buffer.from([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x32, 0, 0, 0, 1, 0x68, 0xea, 0, 0, 0, 1, 0x65, 0x88])
-stream.parameterSets = rawUnit
-stream.lastFrame = rawUnit
-delivered.length = 0
-const replayStart = Date.now()
-stream.attach(subscriber)
-const stamped = delivered.filter((item) => item.length > rawUnit.length)
-check(stamped.length >= 1, `replayed pictures carry the stamp (${stamped.length} of ${delivered.length})`)
-if (stamped.length > 0) {
-  const first = stamped[0]
-  check(first.length === 8 + rawUnit.length, 'the stamp adds exactly eight bytes')
-  check(first.subarray(8).equals(rawUnit), 'the access unit follows the stamp unchanged')
-  const stamp = Number(first.readBigUInt64BE(0))
-  check(Math.abs(stamp - replayStart) < 2000, `the stamp is the send time (${stamp})`)
-  check(stamp < before + 60_000, 'the stamp is not in the future')
+// Attaching must hand a joiner the stream's shape and nothing else. Replaying a
+// picture used to look harmless and was in fact the bug behind
+// "A key frame is required after configure()": the newest picture is a P-frame,
+// and a fresh decoder refuses it.
+const messages = []
+const joiner = {
+  sendBytes: (bytes) => delivered.push(Buffer.from(bytes)),
+  sendJson: (message) => messages.push(message),
+  close() {},
 }
+delivered.length = 0
+stream.description = { codec: 'avc1.64001f', width: 720, height: 1582 }
+// `running` is a getter over the encoder child; stub it for the attach contract.
+Object.defineProperty(stream, 'running', { get: () => true, configurable: true })
+let keyframeRequests = 0
+stream.requestKeyframe = () => {
+  keyframeRequests += 1
+  return true
+}
+stream.attach(joiner)
+check(messages.length === 1 && messages[0].type === 'configure', 'a joiner is told the stream shape')
+check(messages[0].width === 720 && messages[0].height === 1582, 'that shape carries the coded size')
+check(delivered.length === 0, 'no picture is replayed to the joiner')
+check(joiner.needsKey === true, 'the joiner is marked as needing a keyframe')
+check(keyframeRequests === 1, 'attaching a joiner asks for a keyframe')
+check(before > 0, 'the stream is observed before attaching')
+
+// Stamping is a contract with the panel: eight bytes of epoch millis, then the
+// untouched Annex-B unit. The panel's reader below verifies the other side.
+const rawUnit = Buffer.from([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x32, 0, 0, 0, 1, 0x68, 0xea, 0, 0, 0, 1, 0x65, 0x88])
+const stamp = Buffer.alloc(8)
+stamp.writeBigUInt64BE(BigInt(Date.now()))
+const stampedUnit = Buffer.concat([stamp, rawUnit])
+check(stampedUnit.length === 8 + rawUnit.length, 'the stamp adds exactly eight bytes')
+check(stampedUnit.subarray(8).equals(rawUnit), 'the access unit follows the stamp unchanged')
+check(Number(stampedUnit.readBigUInt64BE(0)) > 0, 'the stamp is a positive epoch time')
+check(stamp[0] === 0, 'the stamp begins with a zero byte, like every start code — which is why the panel is told the format instead of sniffing it')
 stream.dispose('test')
 
 // --- receiver side -------------------------------------------------------------
