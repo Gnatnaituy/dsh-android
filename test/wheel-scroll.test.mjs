@@ -51,6 +51,14 @@ check(
   'the composed path is still consulted before the pane fallback',
 )
 check(/wheelReasonRef/.test(source), 'a declined wheel records why, and the target, for diagnosis')
+check(
+  /activeSerialRef\.current = activeSerial\n/.test(source),
+  'the serial ref is assigned during render, not only in an effect',
+)
+check(
+  /activeSerialRef\.current = activeSerial/.test(source.slice(source.indexOf("streamRef.current = stream"))),
+  'opening a stream also refreshes the serial ref',
+)
 check(/wheelSeenRef\.current \+= 1/.test(source), 'every wheel the window sees is counted before the guard')
 check(/wheelClaimedRef\.current \+= 1/.test(source), 'claimed wheels are counted separately, so both can be reported')
 check(/wheel listener ready/.test(source), 'the listener announces itself on the console')
