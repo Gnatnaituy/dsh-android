@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# macOS
+.DS_Store
+
+# Local scratch: captured streams and screenshots used while developing
+*.h264.local
+/tmp/
+*.log
+
+# Test/harness output
+/test/.out/

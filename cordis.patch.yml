@@ -1,0 +1,14 @@
+# dsh-android bundle 补丁层。
+#
+# 这一行同时承担两半的挂载：
+#   - Loader 把包 main（lib/index.js，host 半，原生 Cordis 插件）当普通 host
+#     插件行导入，它向 webServer 申请路由与 upgrade 通道、向 tools 注册
+#     android_* 工具；
+#   - web client 模块系统看到同一行，读包的 `dsh.client` 声明，把
+#     exports["./client"]（lib/client.js）服务到 /plugins/<id>/client.js。
+#
+# 行名必须与包名完全一致——Loader 用它解析包，client-modules 扫描器用它找
+# package.json。
+- insert:
+    - id: dsh-android
+      name: dsh-android
