@@ -28,7 +28,9 @@ if (SERIAL === '') {
 
 // Resolved the way the plugin does: adb is not necessarily on PATH.
 const adb = resolveAdb()?.path ?? 'adb'
-const pidFile = `/data/local/tmp/dsh-screenrecord-${SERIAL.replace(/[^a-zA-Z0-9]/g, '_')}.pid`
+// The name is namespaced by host process: two hosts driving one device must not
+// share it, or each kills the other's encoder.
+const pidFile = `/data/local/tmp/dsh-screenrecord-${SERIAL.replace(/[^a-zA-Z0-9]/g, '_')}-${process.pid}.pid`
 const run = (command) => {
   try {
     return execFileSync(adb, ['-s', SERIAL, 'shell', command], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
