@@ -30,7 +30,13 @@ check(wheelScrollPixels(0, 0, 1000) === 0, 'no movement stays no movement')
 check(Number.isFinite(wheelScrollPixels(1, 2, 0)), 'a missing height still yields a usable distance')
 
 // The gesture: one press for the whole wheel burst, lifted when it goes quiet.
-check(/addEventListener\('wheel', onWheel, \{ passive: false \}\)/.test(source), 'the wheel listener is attached non-passively, so the page does not scroll too')
+check(
+  /window\.addEventListener\('wheel', onWheel, \{ passive: false, capture: true \}\)/.test(source),
+  'the wheel listener is on window in the capture phase, ahead of any greedy ancestor',
+)
+check(/stage\.contains\(event\.target\)/.test(source), 'only wheels over the picture are claimed')
+check(/event\.stopPropagation\(\)/.test(source), 'a claimed wheel does not also scroll the panel')
+check(/passive: false/.test(source), 'the listener is non-passive, so the page cannot scroll underneath')
 check(/wheelScrollBy\(pixels\)/.test(source), 'a wheel event drives the scroll gesture')
 check(/'input\.drag\.start'/.test(source) && /'input\.drag\.move'/.test(source) && /'input\.drag\.end'/.test(source), 'the gesture is a real touch drag, which every app accepts')
 check(/WHEEL_IDLE_MS/.test(source) && /function endWheel/.test(source), 'the gesture is released when the wheel falls quiet')
