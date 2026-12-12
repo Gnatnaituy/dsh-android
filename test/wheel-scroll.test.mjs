@@ -38,11 +38,19 @@ check(
   /composedPath\(\)/.test(source) && /path\.indexOf\(stage\)/.test(source),
   'the target is found through composedPath, so a shadow boundary cannot hide it',
 )
-check(/stage\.contains\(event\.target\)/.test(source), 'a plain DOM falls back to contains()')
 check(
   /hoveringStageRef\.current \|\|/.test(source) && /onPointerEnter/.test(source) && /onPointerLeave/.test(source),
   'a wheel is also claimed while the pointer is over the picture, whatever the target says',
 )
+check(
+  /pane !== null && target instanceof Node && pane\.contains\(target\)/.test(source),
+  'membership in the pane decides too, so a stale picture ref cannot cause a miss',
+)
+check(
+  /path !== null && path\.indexOf\(stage\) !== -1/.test(source),
+  'the composed path is still consulted before the pane fallback',
+)
+check(/wheelReasonRef/.test(source), 'a declined wheel records why, and the target, for diagnosis')
 check(/wheelSeenRef\.current \+= 1/.test(source), 'every wheel the window sees is counted before the guard')
 check(/wheelClaimedRef\.current \+= 1/.test(source), 'claimed wheels are counted separately, so both can be reported')
 check(/wheel listener ready/.test(source), 'the listener announces itself on the console')

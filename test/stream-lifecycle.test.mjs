@@ -104,9 +104,10 @@ viewer.detach()
 // A second idle cycle must also recover — the bug would have been one-shot.
 stream.stop('空闲超时')
 viewer = countFrames()
-// A revival has to reload the size, spawn the encoder and wait for its first SPS;
-// on a loaded device that is not always inside two seconds.
-await sleep(3500)
+// A revival has to reload the size, spawn the encoder and wait for its first SPS.
+// Poll instead of assuming a duration: a Wi-Fi link under load can be slow without
+// anything being wrong.
+for (let waited = 0; waited < 8000 && viewer.read() === 0; waited += 200) await sleep(200)
 check(stream.running === true, 'a second idle stop also recovers')
 check(viewer.read() > 0, 'third viewer receives frames')
 viewer.detach()
