@@ -61,6 +61,7 @@ stream.requestKeyframe = () => {
 }
 stream.attach(joiner)
 check(messages.length === 1 && messages[0].type === 'configure', 'a joiner is told the stream shape')
+check(messages[0].stamped === true, 'that shape says the frames are stamped — the join message used to omit it')
 check(messages[0].width === 720 && messages[0].height === 1582, 'that shape carries the coded size')
 check(delivered.length === 0, 'no picture is replayed to the joiner')
 check(joiner.needsKey === true, 'the joiner is marked as needing a keyframe')
@@ -151,6 +152,27 @@ check(bareStates.some((state) => state.phase === 'paint'), 'a host that does not
 check(bare.sentAt === 0, 'no stamp means no send time, so latency stays unknown')
 bare.close()
 client.close()
+
+// A host that stamps without announcing it must still decode. A pane joining a
+// running stream received a description without `stamped` and then parsed eight
+// bytes of epoch time as stream data: nothing painted, and the encoder restart did
+// not help because the description never changed. The panel now recognises the
+// stamp from the epoch itself, checked against today's clock and a start code.
+const sniffStates = []
+const sniff = new H264Stream(
+  { width: 0, height: 0, getContext: () => ({ drawImage() {} }) },
+  { onState: (state) => sniffStates.push(state), onDescription: () => {} },
+)
+sniff.open({ websocket: 'ws://h/stream-2', http: '', keyframe: '' })
+await new Promise((resolve) => setTimeout(resolve, 10))
+const sniffSocket = FakeSocket.instances.at(-1)
+sniffSocket.onmessage({ data: JSON.stringify({ type: 'configure', width: 720, height: 1582, codec: 'avc1.640032' }) })
+const sniffed = []
+globalThis.__decoder.decode = (chunk) => sniffed.push(chunk)
+sniffSocket.onmessage({ data: new Uint8Array(Buffer.concat([header, picture])) })
+check(sniffed.length === 1, 'a stamped unit decodes even when the host did not announce stamping')
+check(sniffed[0]?.type === 'key', 'and is recognised as a keyframe once the stamp is removed')
+check(sniffed[0] !== undefined && Buffer.from(sniffed[0].data).equals(picture), 'the stamp never reaches the decoder')
 
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
 process.exit(failures === 0 ? 0 : 1)
