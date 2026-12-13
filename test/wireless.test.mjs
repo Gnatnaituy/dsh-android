@@ -12,6 +12,7 @@
  */
 import { createServer } from 'node:http'
 import { apply } from '../lib/index.js'
+import { execFileSync } from 'node:child_process'
 import { resolveAdb } from '../lib/adb.js'
 
 const SERIAL = process.env.ANDROID_SERIAL ?? ''
@@ -76,9 +77,35 @@ if (network !== undefined) {
   check(again.ok === true && again.already === true, 'enabling wireless on an already-wireless device is a no-op')
 }
 
+// A router with AP isolation (or a guest network) makes the phone's Wi-Fi address
+// unreachable from this machine, so a handover cannot succeed no matter what the
+// plugin does. Detect that and step aside instead of reporting a product failure.
+const reachable = (ip) => {
+  if (ip === '') return false
+  try {
+    execFileSync('ping', [process.platform === 'win32' ? '-n' : '-c', '1', process.platform === 'win32' ? '-w' : '-W', '1500', ip], { stdio: 'ignore', timeout: 4000 })
+    return true
+  } catch {
+    return false
+  }
+}
+const wifiAddress =
+  physical === undefined
+    ? ''
+    : (() => {
+        try {
+          const out = execFileSync(adb, ['-s', physical.serial, 'shell', 'ip -4 addr show wlan0'], { encoding: 'utf8', timeout: 8000 })
+          return /inet\s+(\d+\.\d+\.\d+\.\d+)/.exec(out)?.[1] ?? ''
+        } catch {
+          return ''
+        }
+      })()
+
 // Only a USB-attached device can hand over; without one there is nothing to switch.
 if (physical === undefined) {
   console.log('  没有 USB 连接的设备，跳过切换测试')
+} else if (wifiAddress !== '' && reachable(wifiAddress) === false) {
+  console.log(`  手机 Wi-Fi 地址 ${wifiAddress} 从本机不可达（路由器可能开了 AP 隔离），跳过切换测试`)
 } else {
   const enabled = await invoke('wireless.enable', { serial: physical.serial })
   check(enabled.ok === true, `enabling wireless succeeds (${enabled.error ?? enabled.serial})`)

@@ -72,20 +72,32 @@ const shell = (command) => {
 }
 const readSetting = (key) => shell(`settings get ${key}`)
 
+// The device's own state, restored at the end no matter what.
+const deviceBrightness = readSetting('system screen_brightness')
+const deviceMode = readSetting('system screen_brightness_mode')
+const originalStayOn = readSetting('global stay_on_while_plugged_in')
+
+// The contract under test is "restore what was there", which a phone already at
+// brightness 0 (or on adaptive brightness) cannot demonstrate: restoring 0 would
+// look identical to failing. Put a known manual level in place first, and treat that
+// as the state the plugin must bring back.
+const baselineBrightness = deviceBrightness === '' || deviceBrightness === '0' ? '140' : deviceBrightness
+const baselineMode = '0'
+if (deviceBrightness !== baselineBrightness || deviceMode !== baselineMode) {
+  shell(`settings put system screen_brightness ${baselineBrightness}`)
+  shell(`settings put system screen_brightness_mode ${baselineMode}`)
+}
 const originalBrightness = readSetting('system screen_brightness')
 const originalMode = readSetting('system screen_brightness_mode')
-const originalStayOn = readSetting('global stay_on_while_plugged_in')
-console.log(`  原始: brightness=${originalBrightness} mode=${originalMode} stay_on=${originalStayOn}`)
+console.log(`  基线: brightness=${originalBrightness} mode=${originalMode} stay_on=${originalStayOn}（设备原本 ${deviceBrightness}/${deviceMode}）`)
 
 /** Put the screen back, whatever happens below. */
 async function restoreAll() {
   await invoke('screen.dim', { serial: SERIAL, dim: false }).catch(() => {})
-  if (readSetting('system screen_brightness') === '0') {
-    // The plugin's own restore already ran; this covers a host that died mid-test.
-    shell(`settings put system screen_brightness ${originalBrightness}`)
-    if (originalMode !== '') shell(`settings put system screen_brightness_mode ${originalMode}`)
-    if (originalStayOn !== '') shell(`settings put global stay_on_while_plugged_in ${originalStayOn}`)
-  }
+  // The plugin's own restore already ran; this covers a host that died mid-test.
+  shell(`settings put system screen_brightness ${deviceBrightness === '' || deviceBrightness === '0' ? '140' : deviceBrightness}`)
+  if (deviceMode !== '') shell(`settings put system screen_brightness_mode ${deviceMode}`)
+  if (originalStayOn !== '') shell(`settings put global stay_on_while_plugged_in ${originalStayOn}`)
 }
 
 try {
