@@ -8,34 +8,15 @@
  * The listener therefore lives on `window` in the capture phase, the first handler
  * in the path, and claims the event before anything else sees it.
  */
-import { spawn, execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { launchChrome } from './chrome.mjs'
 
 let failures = 0
 const check = (condition, message) => {
   if (!condition) failures += 1
   console.log(`${condition ? 'ok  ' : 'FAIL'} ${message}`)
-}
-
-const CHROME = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  'google-chrome',
-  'chromium',
-].find((candidate) => {
-  try {
-    execFileSync(candidate, ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-})
-if (CHROME === undefined) {
-  console.log('SKIP: no Chrome/Chromium available for the wheel check')
-  console.log('PASS')
-  process.exit(0)
 }
 
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
@@ -81,50 +62,16 @@ window.addEventListener('wheel', (event) => {
 const pagePath = join(tmpdir(), `dsh-android-wheel-${process.pid}.html`)
 writeFileSync(pagePath, page)
 
-const PORT = 9339
-const chrome = spawn(
-  CHROME,
-  ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(tmpdir(), 'dsh-android-wheel-profile')}`, '--no-first-run', '--window-size=900,700', 'about:blank'],
-  { stdio: 'ignore' },
-)
-const get = async (path) => (await fetch(`http://127.0.0.1:${PORT}${path}`)).json()
-for (let attempt = 0; attempt < 40; attempt += 1) {
-  try {
-    await get('/json/version')
-    break
-  } catch {
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
+const browser = await launchChrome({ windowSize: '900,700' })
+if (browser === undefined) {
+  console.log('SKIP: no Chrome/Chromium available for the wheel render check')
+  process.exit(0)
 }
-const { webSocketDebuggerUrl } = (await get('/json/list'))[0]
-const ws = new WebSocket(webSocketDebuggerUrl)
-let sequence = 0
-const pending = new Map()
-const send = (method, params = {}) =>
-  new Promise((resolve) => {
-    const id = (sequence += 1)
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-ws.onmessage = (event) => {
-  const message = JSON.parse(event.data)
-  if (message.id && pending.has(message.id)) {
-    pending.get(message.id)(message.result)
-    pending.delete(message.id)
-  }
-}
-await new Promise((resolve) => (ws.onopen = resolve))
-await send('Page.enable')
-await send('Runtime.enable')
-const evaluate = async (expression) => {
-  const result = await send('Runtime.evaluate', { expression, returnByValue: true })
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
-  return result.result.value
-}
+const send = browser.send
+const evaluate = browser.evaluate
 
 try {
-  await send('Page.navigate', { url: `file://${pagePath}` })
-  await new Promise((resolve) => setTimeout(resolve, 600))
+  await browser.navigate(pagePath)
 
   const wheelAt = async (x, y, deltaY) => {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY, pointerType: 'mouse' })
@@ -144,8 +91,7 @@ try {
   const elsewhere = await evaluate(`({ hits: window.__hits, panelTop: document.getElementById('panel').scrollTop })`)
   check(elsewhere.hits === overPicture.hits, 'a wheel outside the picture is left alone')
 } finally {
-  ws.close()
-  chrome.kill()
+  browser.close()
 }
 
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)

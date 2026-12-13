@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { spawn, execFileSync } from 'node:child_process'
+import { launchChrome } from './chrome.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,6 +24,7 @@ const bar = (width) => `<div class="dsh-android-pane" style="width:${width}px;he
     <button class="dsh-android-btn" title="主屏">${home}</button>
     <button class="dsh-android-btn" title="最近任务">${recents}</button>
     <button class="dsh-android-btn" title="截图">${shot}</button>
+    <button class="dsh-android-btn" title="当前设备详情">详情</button>
     <button class="dsh-android-btn" title="功能与显示选项">${feat}</button>
     <div class="dsh-android-menu" id="deviceMenu" data-anchor="left" role="menu">
       <div class="dsh-android-menuItem" data-selected="true"><span class="dsh-android-check">✓</span><span class="dsh-android-menuLabel">PKB110</span><span class="dsh-android-menuHint">API 37</span></div>
@@ -52,14 +53,15 @@ window.__measure = () => {
     actionGlyphs: [...bar.querySelectorAll('.dsh-android-btn > svg')].slice(0,4).map(s => Math.round(s.getBoundingClientRect().width)),
     // Primary glyph of every button, including the feature mark (its chevron is
     // the last svg in that button and deliberately smaller).
-    primaryGlyphs: [...bar.querySelectorAll('.dsh-android-btn')].map((b) => {
+    primaryGlyphs: [...bar.querySelectorAll('.dsh-android-btn')].filter((b) => b.querySelector('svg')).map((b) => {
       const svg = b.querySelector('svg')
       const r = svg.getBoundingClientRect()
       return { w: Math.round(r.width), h: Math.round(r.height) }
     }),
     deviceMenu: (() => { const r = document.getElementById('deviceMenu').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) } })(),
     deviceBtn: (() => { const r = bar.querySelector('.dsh-android-device').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) } })(),
-    featureBtn: (() => { const r = bar.querySelectorAll('.dsh-android-btn')[4].getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) } })(),
+    featureBtn: (() => { const r = bar.querySelectorAll('.dsh-android-btn')[5].getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) } })(),
+    detailsBtn: (() => { const b = bar.querySelector('[title="当前设备详情"]'); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), text: b.textContent } })(),
     barRight: Math.round(bar.getBoundingClientRect().right) }
 }
 </script>`
@@ -74,37 +76,13 @@ writeFileSync(join(tmpdir(),'dsh-android-toolbar.html'), html)
  * glyph look thinner than its neighbours), and a menu anchoring to the wrong
  * edge — the device list used to open under the feature button.
  */
-const CHROME_CANDIDATES = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  'google-chrome',
-  'chromium',
-]
-const CHROME = CHROME_CANDIDATES.find((candidate) => {
-  try {
-    execFileSync(candidate, ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-})
-if (CHROME === undefined) {
+const browser = await launchChrome()
+if (browser === undefined) {
   console.log('SKIP: no Chrome/Chromium available for the toolbar check')
   process.exit(0)
 }
-const PORT=9337
-const chrome=spawn(CHROME,['--headless=new',`--remote-debugging-port=${PORT}`,`--user-data-dir=${join(tmpdir(),'dsh-android-tb-profile')}`,'--no-first-run','--window-size=1200,900','about:blank'],{stdio:'ignore'})
-const get=async(p)=>(await fetch(`http://127.0.0.1:${PORT}${p}`)).json()
-for(let i=0;i<40;i++){ try{ await get('/json/version'); break }catch{ await new Promise(r=>setTimeout(r,250)) } }
-const {webSocketDebuggerUrl}=(await get('/json/list'))[0]
-const ws=new WebSocket(webSocketDebuggerUrl); let id=0; const pend=new Map()
-const send=(m,p={})=>new Promise(r=>{const i=++id;pend.set(i,r);ws.send(JSON.stringify({id:i,method:m,params:p}))})
-ws.onmessage=(e)=>{const m=JSON.parse(e.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m.result);pend.delete(m.id)}}
-await new Promise(r=>ws.onopen=r)
-await send('Page.enable'); await send('Runtime.enable')
-await send('Page.navigate',{url:'file://'+join(tmpdir(),'dsh-android-toolbar.html')})
-await new Promise(r=>setTimeout(r,700))
-const ev=async(e)=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true}); if(r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text); return r.result.value}
+const ev = browser.evaluate
+await browser.navigate(join(tmpdir(), 'dsh-android-toolbar.html'))
 let failures=0
 const check=(c,m)=>{ if(!c) failures++; console.log(`${c?'ok  ':'FAIL'} ${m}`) }
 for (const w of [320,344,360,420]) {
@@ -113,19 +91,24 @@ for (const w of [320,344,360,420]) {
   console.log(`  width ${w}: bar ${m.barW} scrollW ${m.scrollW} device ${m.deviceW} buttons [${m.buttons}] glyphs [${m.glyphSizes}]`)
   check(m.scrollW <= Math.ceil(m.barW)+1, `${w}px: the strip does not overflow`)
   check(m.deviceW >= 90, `${w}px: the device name keeps a readable width`)
+  // The five icon buttons are one size; the details button carries text, so it is
+  // allowed to be wider — but not so wide that the device name stops being readable.
+  // Order: 返回, 主屏, 最近任务, 截图, 详情, 功能. The details button is the text one.
+  const iconButtons = [...m.buttons.slice(0, 4), ...m.buttons.slice(5)]
   check(
-    m.buttons.every((b) => Math.abs(b - m.buttons[0]) <= 1),
-    `${w}px: every button in the strip is one width (${m.buttons.join(',')})`,
+    iconButtons.every((b) => Math.abs(b - iconButtons[0]) <= 1),
+    `${w}px: the five icon buttons are one width (${iconButtons.join(',')})`,
   )
+  check(m.detailsBtn.text === '详情' && m.detailsBtn.w >= 30 && m.detailsBtn.w <= 46, `${w}px: the details button is a compact text button (${m.detailsBtn.text}, ${m.detailsBtn.w}px)`)
   check(new Set(m.actionGlyphs).size === 1 && m.actionGlyphs[0] === 15, `${w}px: the four action glyphs share one size (${m.actionGlyphs.join(',')})`)
   check(
-    m.primaryGlyphs.every((g) => g.w === 15 && g.h === 15),
-    `${w}px: every button glyph, including the feature mark, is 15×15 (${m.primaryGlyphs.map((g) => `${g.w}x${g.h}`).join(',')})`,
+    m.primaryGlyphs.length === 5 && m.primaryGlyphs.every((g) => g.w === 15 && g.h === 15),
+    `${w}px: every icon glyph, including the feature mark, is 15×15 (${m.primaryGlyphs.map((g) => `${g.w}x${g.h}`).join(',')})`,
   )
   // The device list must open under the device button, not under the feature button.
   check(Math.abs(m.deviceMenu.left - m.deviceBtn.left) <= 2, `${w}px: the device menu is left-aligned to its button (${m.deviceMenu.left} vs ${m.deviceBtn.left})`)
   check(m.deviceMenu.right <= m.barRight - 4, `${w}px: the device menu stays inside the pane`)
 }
-chrome.kill()
+browser.close()
 console.log(failures===0?'PASS':`${failures} failure(s)`)
 process.exit(failures===0?0:1)

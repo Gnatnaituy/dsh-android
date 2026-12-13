@@ -7,7 +7,8 @@
  * with the real stylesheet — the geometry is the thing being fixed, so measuring
  * it is the only meaningful check.
  */
-import { spawn, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
+import { launchChrome } from './chrome.mjs'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,73 +64,18 @@ ${css}
 const pagePath = join(tmpdir(), `dsh-android-menu-${process.pid}.html`)
 execFileSync('sh', ['-c', `cat > ${JSON.stringify(pagePath)} <<'HTML'\n${page}\nHTML`])
 
-const CHROME_CANDIDATES = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  'google-chrome',
-  'chromium',
-]
-const chromePath = CHROME_CANDIDATES.find((candidate) => {
-  try {
-    execFileSync(candidate, ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-})
-if (chromePath === undefined) {
+const browser = await launchChrome()
+if (browser === undefined) {
   console.log('SKIP: no Chrome/Chromium available for the geometry check')
   console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)
   process.exit(failures === 0 ? 0 : 1)
 }
-
-const PORT = 9337
-const chrome = spawn(
-  chromePath,
-  ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(tmpdir(), 'dsh-android-menu-profile')}`, '--no-first-run', '--window-size=1200,900', 'about:blank'],
-  { stdio: 'ignore' },
-)
-const get = async (path) => (await fetch(`http://127.0.0.1:${PORT}${path}`)).json()
-for (let attempt = 0; attempt < 40; attempt += 1) {
-  try {
-    await get('/json/version')
-    break
-  } catch {
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-}
-const { webSocketDebuggerUrl } = (await get('/json/list'))[0]
-const ws = new WebSocket(webSocketDebuggerUrl)
-let sequence = 0
-const pending = new Map()
-const send = (method, params = {}) =>
-  new Promise((resolve) => {
-    const id = (sequence += 1)
-    pending.set(id, resolve)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-ws.onmessage = (event) => {
-  const message = JSON.parse(event.data)
-  if (message.id && pending.has(message.id)) {
-    pending.get(message.id)(message.result)
-    pending.delete(message.id)
-  }
-}
-await new Promise((resolve) => (ws.onopen = resolve))
-await send('Page.enable')
-await send('Runtime.enable')
-
-const evaluate = async (expression) => {
-  const result = await send('Runtime.evaluate', { expression, returnByValue: true })
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
-  return result.result.value
-}
+const evaluate = browser.evaluate
 
 try {
   // Once at the width the panel opens with, once wider: the menu must follow in both.
   for (const width of [344, 520]) {
-    await send('Page.navigate', { url: `file://${pagePath}` })
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    await browser.navigate(pagePath)
     await evaluate(`document.getElementById('pane').style.width = '${width}px'`)
     await new Promise((resolve) => setTimeout(resolve, 150))
     const box = await evaluate(`(() => {
@@ -150,8 +96,7 @@ try {
     check(box.overflow <= 1, `at ${width}px no row overflows horizontally (${box.overflow}px)`)
   }
 } finally {
-  ws.close()
-  chrome.kill()
+  browser.close()
 }
 
 console.log(failures === 0 ? 'PASS' : `${failures} failure(s)`)

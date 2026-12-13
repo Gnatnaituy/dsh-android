@@ -37,6 +37,7 @@ const SUITES = [
   ['latency-stamp', []],
   ['keyframe-gate', []],
   ['visibility', []],
+  ['details', []],
   ['transport-switch', []],
   ['dim-screen', []],
   ['wireless', []],

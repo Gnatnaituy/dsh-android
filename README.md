@@ -263,7 +263,7 @@ WebSocket 不总是能连：DSH Desktop 把界面放在自定义协议 `dsh-app:
 
 ## 工具条与显示选项
 
-工具条只有一行：**设备名 ▾ · 返回 · 主屏 · 最近任务 · 截图 · 功能**。
+工具条只有一行：**设备名 ▾ · 返回 · 主屏 · 最近任务 · 截图 · 详情 · 功能**。
 
 五个按钮用同一套 16×16 网格、1.5 描边、同一个 27px 方块。滚动属于低频操作，放在功能菜单里 —— 面板通常只有 340px 宽，工具条在 320px 下也不溢出。
 
@@ -299,7 +299,7 @@ node tools/install.mjs --uninstall
 - **adb**，来自 Android SDK platform-tools。解析顺序：`$ADB` → `PATH` → `$ANDROID_HOME` / `$ANDROID_SDK_ROOT` → 各平台默认 SDK 目录。
 - **一台设备**：任意模拟器，或开启了 USB 调试的手机。`emulator` 只在用 `android_boot` 传 AVD 名时才需要。
 
-没有 adb 或没有设备都不会让插件加载失败：20 个工具照常注册，每次调用都会说明缺什么、下一步该做什么。
+没有 adb 或没有设备都不会让插件加载失败：默认 20 个工具照常注册（`toolLoading: on-demand` 时只注册 loader），每次调用都会说明缺什么、下一步该做什么。
 
 ## 工具
 
@@ -331,6 +331,18 @@ node tools/install.mjs --uninstall
 - **`serial` 可省略，但绝不猜。** 一台设备时可省；两台时调用失败并列出两台，因为真机上每次点击都有后果。
 - **失败说下一步该做什么。** "adb 未找到"给出安装命令，"unauthorized"指向那个 USB 调试弹窗，选择器没匹配上会列出能匹配的标签。
 
+### 按需加载
+
+默认 20 个工具随每个请求发送（约 11k 字符）。给行加 `toolLoading: on-demand` 后只注册 `android_load_tools`，系统提示词列出每个工具的一行摘要；会话第一次要用时先加载，只把真正用到的定义加进该 agent：
+
+```yaml
+- id: dsh-android
+  config:
+    toolLoading: on-demand
+```
+
+加载只对调用它的 agent 生效，子代理与新会话各自从零开始。面板与串流不受影响。
+
 ## 串流生命周期
 
 一个会话活过任意一个观众：面板可能因为切会话、折叠侧栏而卸载，编码器不该为此反复重启。最后一个订阅者离开后，编码器在 90 秒后释放，但那只是**暂停**——下一个订阅者会让它从头恢复（重新读分辨率、重新等 SPS）。只有插件卸载才真正 `dispose()`。`test/stream-lifecycle.test.mjs` 守住这条契约。
@@ -345,7 +357,7 @@ node tools/install.mjs --uninstall
 npm test
 ```
 
-26 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
+28 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -353,8 +365,10 @@ npm test
 | `websocket` | 手写 RFC 6455 服务端：分片、掩码、控制帧、连接复用 |
 | `host` / `http-stream` | 工具与路由注册、HTTP 流分帧 |
 | `device-list` | 离线网络记录被隐藏并清理，离线 USB 设备保留 |
+| `details` | 详情按钮的内容与几何：17 个字段全覆盖，弹层在 320–420px 面板内不溢出、值列右对齐；Chrome 用例统一走随机端口的辅助模块 |
 | `visibility` | 面板隐藏时暂停编码器与解码、恢复时请求关键帧；pixelRatio 变化重新请求编码宽度；卸载先抬手再关输入通道 |
 | `tools` / `tools-fake-adb` | APK 产物按 `output-metadata.json` 定位（含 flavor/嵌套模块）、设备 shell 引号与 keycode 校验；用桩 adb 驱动真实工具，验证失败不被当成「未安装/没运行」、logcat 窗口与 grep、截图返回路径、多匹配不猜点 |
+| `tools-ondemand` | 只注册 loader；目录覆盖 20 个工具；加载进 agent scope、重复加载幂等、未知名字被拒、agent 销毁与插件卸载清理 |
 | `stream-lifecycle` | 停止可恢复、`dispose` 终态 |
 | `encoder-lifecycle` | 设备端编码器随会话启停；宿主异常退出后留下的编码器会被下一次会话清扫 |
 | `fit-size` / `fit-render` | 适配尺寸数学；真实样式表在无头 Chrome 中量出的实际尺寸 |
