@@ -320,6 +320,7 @@ agent 侧同一个能力由 `android_device_settings` 提供，另外还支持 `
 
 - **长按**：按住 600ms 不动即触发（发送 down-hold-up），移动超过阈值则变成拖动；长按一旦开始就独占这次手势，松手不会再补一个拖动结束。
 - **双击**：两次静止点击间隔 ≤300ms 且位置差 ≤0.03 时，第二次点击立即下发（不再等 40ms 触发延迟），Android 侧能识别为双击。
+- **双指缩放**：两根手指在画面上张开/收拢（也可用于双指旋转类手势）会作为**一个**多点触摸手势下发，而不是两次点击。这需要注入器支持多指针（协议里的 `G <action> <id> <x> <y>`，设备侧构造带 pointer id 的 `ACTION_POINTER_DOWN/MOVE/UP`）；`input` 回退路径一次只能注入一根手指，因此回退时双指手势会明确报错而不是模拟成两次点击。`test/pinch.test.mjs` 在真机上用 `dumpsys input` 的 RecentQueue 验证分派器确实收到了双指针事件（实测 0 → 4 个双指事件）。
 - **打字栏**：`⏎` 回车、`⌫` 退格、`粘贴`（读系统剪贴板填入）、`发送`。中文等非 ASCII 字符需要设备安装 **ADBKeyboard**：宿主检测到 `com.android.adbkeyboard` 时改走 `am broadcast -a ADB_INPUT_B64`（UTF-8 base64），没装则给出安装提示而不是静默失败。
 
 ## 安装
@@ -411,7 +412,7 @@ node tools/install.mjs --uninstall
 npm test
 ```
 
-32 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
+33 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -423,6 +424,7 @@ npm test
 | `tools-dev` | 桩 adb 驱动新工具：文件传输、受控 shell、forward/reverse、安装卸载、设备设置、gfxinfo/perfetto 解析、录屏、中文输入广播 |
 | `host-dev` | logcat 环形缓冲与增量游标、设备设置读写命令、录屏、adb 陈旧状态自愈、attach 自动点亮 |
 | `client-dev` | 日志抽屉、设备设置菜单、录屏与串流互斥、长按/双击/打字栏、无头 Chrome 几何断言 |
+| `pinch` | 双指手势的跨层接线（客户端→宿主→注入器协议）与真机分派器双指针事件验证 |
 | `device-actions` | 设备行的断开/连接：断开后不再自动重连、可一键恢复；行内动作按钮在 146–240px 宽度内不撑破菜单 |
 | `visibility` | 面板隐藏时暂停编码器与解码、恢复时请求关键帧；pixelRatio 变化重新请求编码宽度；卸载先抬手再关输入通道 |
 | `tools` / `tools-fake-adb` | APK 产物按 `output-metadata.json` 定位（含 flavor/嵌套模块）、设备 shell 引号与 keycode 校验；用桩 adb 驱动真实工具，验证失败不被当成「未安装/没运行」、logcat 窗口与 grep、截图返回路径、多匹配不猜点 |

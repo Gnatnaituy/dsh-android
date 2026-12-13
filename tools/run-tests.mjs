@@ -43,6 +43,7 @@ const SUITES = [
   ['details', []],
   ['device-actions', []],
   ['client-dev', []],
+  ['pinch', []],
   ['transport-switch', []],
   ['dim-screen', []],
   ['wireless', []],
