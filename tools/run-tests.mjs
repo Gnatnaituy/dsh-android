@@ -38,6 +38,7 @@ const SUITES = [
   ['keyframe-gate', []],
   ['visibility', []],
   ['details', []],
+  ['device-actions', []],
   ['transport-switch', []],
   ['dim-screen', []],
   ['wireless', []],

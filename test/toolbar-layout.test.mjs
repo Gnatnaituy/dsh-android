@@ -24,7 +24,7 @@ const bar = (width) => `<div class="dsh-android-pane" style="width:${width}px;he
     <button class="dsh-android-btn" title="主屏">${home}</button>
     <button class="dsh-android-btn" title="最近任务">${recents}</button>
     <button class="dsh-android-btn" title="截图">${shot}</button>
-    <button class="dsh-android-btn" title="当前设备详情">详情</button>
+    <button class="dsh-android-btn" title="当前设备详情"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.3v4"/><path d="M8 4.9v.1"/></svg></button>
     <button class="dsh-android-btn" title="功能与显示选项">${feat}</button>
     <div class="dsh-android-menu" id="deviceMenu" data-anchor="left" role="menu">
       <div class="dsh-android-menuItem" data-selected="true"><span class="dsh-android-check">✓</span><span class="dsh-android-menuLabel">PKB110</span><span class="dsh-android-menuHint">API 37</span></div>
@@ -61,7 +61,7 @@ window.__measure = () => {
     deviceMenu: (() => { const r = document.getElementById('deviceMenu').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) } })(),
     deviceBtn: (() => { const r = bar.querySelector('.dsh-android-device').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) } })(),
     featureBtn: (() => { const r = bar.querySelectorAll('.dsh-android-btn')[5].getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) } })(),
-    detailsBtn: (() => { const b = bar.querySelector('[title="当前设备详情"]'); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), text: b.textContent } })(),
+    detailsBtn: (() => { const b = bar.querySelector('[title="当前设备详情"]'); const r = b.getBoundingClientRect(); const g = b.querySelector('svg').getBoundingClientRect(); return { w: Math.round(r.width), glyph: Math.round(g.width), text: b.textContent.trim() } })(),
     barRight: Math.round(bar.getBoundingClientRect().right) }
 }
 </script>`
@@ -93,16 +93,14 @@ for (const w of [320,344,360,420]) {
   check(m.deviceW >= 90, `${w}px: the device name keeps a readable width`)
   // The five icon buttons are one size; the details button carries text, so it is
   // allowed to be wider — but not so wide that the device name stops being readable.
-  // Order: 返回, 主屏, 最近任务, 截图, 详情, 功能. The details button is the text one.
-  const iconButtons = [...m.buttons.slice(0, 4), ...m.buttons.slice(5)]
   check(
-    iconButtons.every((b) => Math.abs(b - iconButtons[0]) <= 1),
-    `${w}px: the five icon buttons are one width (${iconButtons.join(',')})`,
+    m.buttons.every((b) => Math.abs(b - m.buttons[0]) <= 1),
+    `${w}px: every button in the strip is one width (${m.buttons.join(',')})`,
   )
-  check(m.detailsBtn.text === '详情' && m.detailsBtn.w >= 30 && m.detailsBtn.w <= 46, `${w}px: the details button is a compact text button (${m.detailsBtn.text}, ${m.detailsBtn.w}px)`)
+  check(m.detailsBtn.glyph === 15 && m.detailsBtn.text === '', `${w}px: the details button is an icon, not a label (${m.detailsBtn.glyph}px)`)
   check(new Set(m.actionGlyphs).size === 1 && m.actionGlyphs[0] === 15, `${w}px: the four action glyphs share one size (${m.actionGlyphs.join(',')})`)
   check(
-    m.primaryGlyphs.length === 5 && m.primaryGlyphs.every((g) => g.w === 15 && g.h === 15),
+    m.primaryGlyphs.length === 6 && m.primaryGlyphs.every((g) => g.w === 15 && g.h === 15),
     `${w}px: every icon glyph, including the feature mark, is 15×15 (${m.primaryGlyphs.map((g) => `${g.w}x${g.h}`).join(',')})`,
   )
   // The device list must open under the device button, not under the feature button.

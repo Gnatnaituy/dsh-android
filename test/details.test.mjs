@@ -42,8 +42,8 @@ check(
   'an outside click closes it through the shared popover handling',
 )
 check(
-  /title: '当前设备详情'[\s\S]{0,220}?\)\s*,\s*'详情'/.test(source) || /'详情'/.test(source),
-  'the button is labelled 详情',
+  /function DetailsGlyph\(props\)/.test(source) && /h\(DetailsGlyph, \{ size: 15 \}\)/.test(source),
+  'the button is an icon in the same 15px frame as the other actions',
 )
 
 // Every fact the popover claims to show has to be there.
@@ -70,6 +70,13 @@ for (const label of [
 }
 check(/phaseLabels/.test(source) && /stalled: '卡顿（已请求关键帧）'/.test(source), 'an unhealthy phase is named in words, not shown raw')
 check(/painted\.latency >= 0 \? Math\.round\(painted\.latency\)/.test(source), 'the latency is rounded for reading')
+// Typography follows the feature menu: a 12px primary label and a 10px caption
+// value, so the popover reads as the same kind of list rather than a second menu.
+check(
+  /\.dsh-android-detailKey\{[^}]*font-size:12px/.test(source) && /\.dsh-android-detailValue\{[^}]*font-size:10px/.test(source),
+  'the details rows use the settings menu type sizes',
+)
+check(/\.dsh-android-detailRow\{[^}]*padding:5px 7px/.test(source), 'the details rows use the settings menu padding')
 
 // ----------------------------------------------------------------- geometry
 const start = source.indexOf('var STYLE_CSS = [')
