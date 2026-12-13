@@ -78,6 +78,25 @@ check(
 )
 check(/\.dsh-android-detailRow\{[^}]*padding:5px 7px/.test(source), 'the details rows use the settings menu padding')
 
+// Opening the popover before the first SPS used to throw: `fitted` is undefined
+// until the picture has a size, and reading `fitted.width` through it unmounted the
+// whole pane. Every optional size in the popover is guarded now.
+check(
+  /fitted !== undefined && fitted !== null && fitted\.width > 0/.test(source),
+  'the drawn size is guarded before it is read',
+)
+check(/nativeSize !== null && nativeSize !== undefined && nativeSize\.width > 0/.test(source), 'the native size is guarded before it is read')
+
+// And a render error in the pane can no longer blank the sidebar: a boundary
+// reports it with a retry instead of letting React unmount the tree.
+check(/class PaneBoundary extends React\.Component/.test(source), 'the pane is wrapped in an error boundary')
+check(/getDerivedStateFromError/.test(source) && /'面板渲染出错'/.test(source), 'the boundary shows the failure instead of an empty panel')
+check(
+  /\(props\) => h\(PaneBoundary, null, h\(DevicePanel, props\)\)/.test(source),
+  'the slot registers the boundary around the panel',
+)
+check(/onClick: \(\) => this\.setState\(\{ error: '' \}\)/.test(source), 'the boundary offers a retry')
+
 // ----------------------------------------------------------------- geometry
 const start = source.indexOf('var STYLE_CSS = [')
 const end = source.indexOf("].join('')", start)
