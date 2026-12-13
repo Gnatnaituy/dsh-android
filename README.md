@@ -272,8 +272,10 @@ WebSocket 不总是能连：DSH Desktop 把界面放在自定义协议 `dsh-app:
 ```
 设备操作
   返回 / 主屏 / 最近任务 / 电源键 / 截图并保存
-  复制界面层级 / 输入文字…
+  复制界面层级 / 输入文字… / 查看日志
 屏幕        息屏使用 / 恢复正常亮度
+设备        夜间模式 / 字体缩放 / 显示密度 / 动画缩放
+            横竖屏 / 保持唤醒 / 录屏
 画质        自动 · 720 宽 · 1080 宽 · 原生
 画面适配    适应窗口 · 宽度铺满 · 原始像素
 设备边框    无边框 · 圆角 · 手机外框
@@ -282,6 +284,43 @@ WebSocket 不总是能连：DSH Desktop 把界面放在自定义协议 `dsh-app:
 ```
 
 设备下拉里**当前使用的设备**带一个「断开」按钮，断开后该行变为「连接」，画面显示「已手动断开」并给出连接按钮——这是面板级断开：不拔线、不改 adb 连接，设备仍在列表里，重连是即时的。每台设备按连接方式各占一行（`· USB` / `· Wi-Fi` / `· 模拟器`），选中哪一行就用哪种传输，不再有单独的连接方式开关。设备菜单不再列出「可启动的模拟器」：那一项此前点击后并不会启动任何东西，启动请用 `android_boot`。`待授权 / 离线` 只列需要处理的情况：未授权的 USB 设备会留在这里等你点手机上的弹窗；**离线的网络地址不列**——它只是 adb 服务器里一条失败的连接记录，既无法授权也不会自己回来，顺手会被 `adb disconnect` 清掉。两个下拉各自贴着自己的按钮展开：设备列表锚在左边设备按钮（左对齐），功能菜单锚在右边功能按钮（右对齐）。设备下拉的**宽度取自设备按钮的实测宽度**（`ResizeObserver` 跟随面板缩放），所以列表和选择器严丝合缝；`test/menu-width.test.mjs` 用真实样式表在无头 Chrome 里量这个几何关系。选择持久化在 `localStorage`。
+
+### 日志抽屉
+
+「功能 → 查看日志」在画面底部展开一个可折叠的 logcat 控制台：宿主持有一个常驻 `logcat -v epoch -b main -b system -b crash` 子进程，维护 2000 条环形缓冲，面板每 800ms 取一次增量（`log.tail`，游标 + 级别 + 包名/文本过滤，单次最多 500 行）。支持：
+
+- 级别过滤 V/D/I/W/E（分隔行始终保留）、包名/文本过滤（包名形态的过滤词下推给宿主，避免丢弃后再也拿不回来）
+- 暂停 / 继续、清空、复制（写入系统剪贴板）
+- 只在底部时自动滚动；面板不可见时停止轮询；关闭或切设备时 `log.stop` 结束子进程
+
+`test/client-dev.test.mjs` 断言了 800ms 轮询、每次轮询只 setState 一次（不是每行一次）、暂停与隐藏时不轮询，以及抽屉在 320/344/360px 下不溢出。
+
+### 录屏
+
+「功能 → 录屏」在设备上跑 `screenrecord`（8 Mbps，设备端上限约 180s），停止时把 MP4 拉回本机并返回路径与大小。
+
+Android 同时只允许一个 `screenrecord`，而面板串流就是一个，所以**录屏期间会自动暂停串流**，停止后恢复：画面左上角显示红色 `REC mm:ss`，详情里的串流状态显示「录屏中（串流已暂停）」。这也是 agent 的 `android_screen_record` 在面板串流时会被拒绝的原因——两者共用同一个编码器。
+
+### 设备设置
+
+「功能 → 设备」一组开关直接调用 adb 修改设备状态，改完回读显示当前值：
+
+| 项 | 取值 |
+|---|---|
+| 夜间模式 | 自动 / 开 / 关（`cmd uimode night`） |
+| 字体缩放 | 0.85 / 1 / 1.15 / 1.3 |
+| 显示密度 | 默认 / 420 / 480 / 560（`wm density`，默认即 reset） |
+| 动画缩放 | 1 / 0.5 / 0（三个 scale 一起设置） |
+| 横竖屏 | 自动 / 0° / 90° / 180° / 270° |
+| 保持唤醒 | 开 / 关（`stay_on_while_plugged_in`） |
+
+agent 侧同一个能力由 `android_device_settings` 提供，另外还支持 `size`（`wm size` 覆盖）与 `locale`（`setprop persist.sys.locale`，多数设备需重启，且无 root 时常被 SELinux 拒绝——会如实报错而不是假装成功）。
+
+### 长按、双击与打字
+
+- **长按**：按住 600ms 不动即触发（发送 down-hold-up），移动超过阈值则变成拖动；长按一旦开始就独占这次手势，松手不会再补一个拖动结束。
+- **双击**：两次静止点击间隔 ≤300ms 且位置差 ≤0.03 时，第二次点击立即下发（不再等 40ms 触发延迟），Android 侧能识别为双击。
+- **打字栏**：`⏎` 回车、`⌫` 退格、`粘贴`（读系统剪贴板填入）、`发送`。中文等非 ASCII 字符需要设备安装 **ADBKeyboard**：宿主检测到 `com.android.adbkeyboard` 时改走 `am broadcast -a ADB_INPUT_B64`（UTF-8 base64），没装则给出安装提示而不是静默失败。
 
 ## 安装
 
@@ -298,6 +337,7 @@ node tools/install.mjs --uninstall
 - **Node ≥ 20**。
 - **adb**，来自 Android SDK platform-tools。解析顺序：`$ADB` → `PATH` → `$ANDROID_HOME` / `$ANDROID_SDK_ROOT` → 各平台默认 SDK 目录。
 - **一台设备**：任意模拟器，或开启了 USB 调试的手机。`emulator` 只在用 `android_boot` 传 AVD 名时才需要。
+- **（可选）ADBKeyboard**：想从面板或工具输入中文等非 ASCII 文字时安装并启用，宿主的 `input.text` 会自动检测并改走它的广播接口。
 
 没有 adb 或没有设备都不会让插件加载失败：默认 20 个工具照常注册（`toolLoading: on-demand` 时只注册 loader），每次调用都会说明缺什么、下一步该做什么。
 
@@ -325,6 +365,16 @@ node tools/install.mjs --uninstall
 | `android_meminfo` | 读 PSS 与 App Summary 分解 |
 | `android_backtrace` | 抓堆栈，降级到崩溃缓冲时明确标注 engine |
 | `android_build_run` | Gradle 构建 → 安装 → 启动 |
+| `android_pull` | 从设备拉文件/目录到本机（默认临时目录，返回路径与字节数） |
+| `android_push` | 推送本机文件到设备（200 MB 上限，远端必须绝对路径） |
+| `android_shell` | 执行任意设备 shell 命令（60s 上限、输出截断；重启/格式化/清根这类破坏性命令在调用 adb 前就拒绝） |
+| `android_install` | 安装 APK（`-r` 覆盖 / `-d` 降级 / `-g` 授权），失败按原因给提示 |
+| `android_uninstall` | 卸载应用（可 `-k` 保留数据） |
+| `android_port_forward` | `adb forward` / `adb reverse` 的增删查，给 React Native / Flutter / WebView 的本地开发服务器用 |
+| `android_device_settings` | 读/写设备配置：夜间模式、字体缩放、密度、分辨率覆盖、动画、语言、保持唤醒、旋转 |
+| `android_gfxinfo` | 帧统计：总帧数、卡顿帧数、90/95/99 分位耗时 |
+| `android_perfetto` | 采集 perfetto 轨迹（默认 5s，sched/freq/gfx/view 等）并拉回本机 |
+| `android_screen_record` | 设备端录屏 start/stop/status，stop 时把 MP4 拉回本机 |
 
 两条贯穿全体的约定：
 
@@ -351,13 +401,17 @@ node tools/install.mjs --uninstall
 
 设备端编码器不会随本地 adb 客户端一起消失，所以每次启动把 pid 写到 `/data/local/tmp/dsh-screenrecord-<serial>-<pid>.pid`，停止时校验 `/proc/<pid>/cmdline` 含 `screenrecord` 后再精确 kill。`test/encoder-lifecycle.test.mjs` 确认启停循环后设备上不残留编码器。
 
+## CI
+
+`.github/workflows/ci.yml` 在 GitHub 上跑不需要真机的那一半：每个模块 `node --check`、宿主表面加载、以及全部设备无关套件（含无头 Chrome 的布局几何）。真机套件不在 CI 里跑——它们在没有设备时会自动降级为结构检查。
+
 ## 测试
 
 ```sh
 npm test
 ```
 
-29 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
+32 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -366,6 +420,9 @@ npm test
 | `host` / `http-stream` | 工具与路由注册、HTTP 流分帧 |
 | `device-list` | 离线网络记录被隐藏并清理，离线 USB 设备保留 |
 | `details` | 详情按钮的内容与几何：17 个字段全覆盖，弹层在 320–420px 面板内不溢出、值列右对齐；字号与功能菜单一致 |
+| `tools-dev` | 桩 adb 驱动新工具：文件传输、受控 shell、forward/reverse、安装卸载、设备设置、gfxinfo/perfetto 解析、录屏、中文输入广播 |
+| `host-dev` | logcat 环形缓冲与增量游标、设备设置读写命令、录屏、adb 陈旧状态自愈、attach 自动点亮 |
+| `client-dev` | 日志抽屉、设备设置菜单、录屏与串流互斥、长按/双击/打字栏、无头 Chrome 几何断言 |
 | `device-actions` | 设备行的断开/连接：断开后不再自动重连、可一键恢复；行内动作按钮在 146–240px 宽度内不撑破菜单 |
 | `visibility` | 面板隐藏时暂停编码器与解码、恢复时请求关键帧；pixelRatio 变化重新请求编码宽度；卸载先抬手再关输入通道 |
 | `tools` / `tools-fake-adb` | APK 产物按 `output-metadata.json` 定位（含 flavor/嵌套模块）、设备 shell 引号与 keycode 校验；用桩 adb 驱动真实工具，验证失败不被当成「未安装/没运行」、logcat 窗口与 grep、截图返回路径、多匹配不猜点 |

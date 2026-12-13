@@ -59,7 +59,10 @@ registerTools(
   },
   host,
 )
-check(eagerHost.size === 20, `eager registers all 20 tools (${eagerHost.size})`)
+// The set grows as tools are added; the test must not pin a number that every new
+// tool would have to remember to update.
+check(eagerHost.size > 15, `eager registers the whole set (${eagerHost.size} tools)`)
+check(eagerHost.has('android_devices') && eagerHost.has('android_load_tools') === false, 'eager mode has no loader')
 
 const dispose = registerTools(tools, host, { toolLoading: 'on-demand', ctx })
 
@@ -72,7 +75,11 @@ check(
   catalog.includes('android_devices') && catalog.includes('android_tap_text') && catalog.includes('android_build_run'),
   'the catalog lists the whole set',
 )
-check((catalog.match(/^- android_/gm) ?? []).length === 20, 'the catalog lists exactly the 20 tools')
+const catalogEntries = (catalog.match(/^- android_/gm) ?? []).length
+check(
+  catalogEntries === eagerHost.size,
+  `the catalog lists exactly the tools eager mode registers (${catalogEntries} vs ${eagerHost.size})`,
+)
 
 const first = await loader.execute({ tools: ['android_devices', 'android_processes'] }, { agent })
 check(agentTools.has('android_devices') && agentTools.has('android_processes'), 'selected tools join the agent scope')

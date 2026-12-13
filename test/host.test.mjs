@@ -58,27 +58,38 @@ check(Array.isArray(inject) && inject.includes('tools') && inject.includes('webS
 
 apply(ctx)
 
-// All twenty tools from the documented feature set must exist.
+// The documented feature set. New tools belong here; the count assertion below is
+// derived from this list so it cannot drift.
 const EXPECTED = [
   'android_app_info',
   'android_backtrace',
   'android_boot',
   'android_build_run',
   'android_devices',
+  'android_device_settings',
   'android_find_text',
+  'android_gfxinfo',
+  'android_install',
   'android_interact',
   'android_launch_app',
   'android_list_apps',
   'android_logs',
   'android_meminfo',
+  'android_perfetto',
+  'android_port_forward',
   'android_processes',
+  'android_pull',
+  'android_push',
+  'android_screen_record',
   'android_screenshot',
+  'android_shell',
   'android_shutdown',
   'android_tap_element',
   'android_tap_row',
   'android_tap_text',
   'android_ui_rows',
   'android_ui_tree',
+  'android_uninstall',
   'android_wait_for',
 ]
 const names = registered.map((entry) => entry.name).sort()

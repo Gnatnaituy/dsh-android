@@ -1,0 +1,61 @@
+# Verification that does not need a phone.
+#
+# Half the suite drives a real device and skips (or degrades to structural checks)
+# without one, which is exactly the half a hosted runner cannot provide. What runs
+# here is the part that must never regress: every module parses, the host surface
+# loads, the wiring tests pass, and the browser tests run headless Chrome.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check every module
+        run: |
+          set -e
+          for file in lib/*.js tools/*.mjs; do
+            node --check "$file"
+          done
+          # The client is a browser bundle but still plain ESM-parsable JS.
+          node --check lib/client.js
+
+      - name: Chrome for the layout tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+          which chromium || which chromium-browser
+
+      - name: Device-independent suites
+        env:
+          CHROME_BIN: /usr/bin/chromium
+        run: |
+          node test/annexb.test.mjs test/fixtures/stream.h264
+          node test/websocket.test.mjs
+          node test/host.test.mjs
+          node test/device-list.test.mjs
+          node test/tools.test.mjs
+          node test/tools-fake-adb.test.mjs
+          node test/tools-ondemand.test.mjs
+          node test/fit-size.test.mjs
+          node test/stream-width.test.mjs
+          node test/decoder-budget.test.mjs
+          node test/latency-stamp.test.mjs
+          node test/keyframe-gate.test.mjs
+          node test/visibility.test.mjs
+          node test/details.test.mjs
+          node test/device-actions.test.mjs
+          node test/menu-width.test.mjs
+          node test/toolbar-layout.test.mjs
+          node test/wheel-scroll.test.mjs
+          node test/wheel-render.test.mjs
