@@ -23,6 +23,7 @@ const SUITES = [
   ['device-list', []],
   ['tools', []],
   ['tools-fake-adb', []],
+  ['tools-ondemand', []],
   ['http-stream', []],
   ['stream-lifecycle', []],
   ['encoder-lifecycle', []],
