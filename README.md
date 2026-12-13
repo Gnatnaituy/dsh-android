@@ -345,7 +345,7 @@ node tools/install.mjs --uninstall
 npm test
 ```
 
-25 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
+26 套，USB 与纯 Wi-Fi 环境都能跑（没有设备时相关套件自动降级为结构检查）：
 
 | 套件 | 内容 |
 |---|---|
@@ -353,6 +353,7 @@ npm test
 | `websocket` | 手写 RFC 6455 服务端：分片、掩码、控制帧、连接复用 |
 | `host` / `http-stream` | 工具与路由注册、HTTP 流分帧 |
 | `device-list` | 离线网络记录被隐藏并清理，离线 USB 设备保留 |
+| `visibility` | 面板隐藏时暂停编码器与解码、恢复时请求关键帧；pixelRatio 变化重新请求编码宽度；卸载先抬手再关输入通道 |
 | `tools` / `tools-fake-adb` | APK 产物按 `output-metadata.json` 定位（含 flavor/嵌套模块）、设备 shell 引号与 keycode 校验；用桩 adb 驱动真实工具，验证失败不被当成「未安装/没运行」、logcat 窗口与 grep、截图返回路径、多匹配不猜点 |
 | `stream-lifecycle` | 停止可恢复、`dispose` 终态 |
 | `encoder-lifecycle` | 设备端编码器随会话启停；宿主异常退出后留下的编码器会被下一次会话清扫 |
