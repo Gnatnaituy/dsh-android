@@ -2,6 +2,7 @@
   "name": "dsh-android",
   "version": "0.1.0",
   "description": "Android device pane for DeepSeek Harness: a live H.264 stream decoded by WebCodecs, plus adb-driven agent tools to inspect and control an emulator or USB phone.",
+  "icon": "icon.svg",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
