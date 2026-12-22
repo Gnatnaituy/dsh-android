@@ -37,6 +37,7 @@ const SUITES = [
   ['wheel-scroll', []],
   ['wheel-render', []],
   ['decoder-budget', []],
+  ['decoder-config', []],
   ['latency-stamp', []],
   ['keyframe-gate', []],
   ['visibility', []],

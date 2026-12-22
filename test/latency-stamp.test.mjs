@@ -125,7 +125,10 @@ client.open({ websocket: 'ws://h/dsh-android/stream', http: '', keyframe: '' })
 await new Promise((resolve) => setTimeout(resolve, 10))
 const socket = FakeSocket.instances[0]
 socket.onmessage({ data: JSON.stringify({ type: 'configure', width: 720, height: 1582, codec: 'avc1.640032', stamped: true }) })
-check(globalThis.__config?.hardwareAcceleration === 'prefer-hardware', 'the decoder asks for hardware acceleration')
+// `prefer-hardware` makes Chromium reject the config outright when no hardware
+// decoder is available (software rendering, embedded webview); the default lets
+// it use hardware when present and fall back to software when it is not.
+check(globalThis.__config?.hardwareAcceleration === 'no-preference', 'the decoder lets the browser pick hardware or software decoding')
 
 // A stamped unit: 8-byte send time, then an Annex-B picture.
 const picture = Buffer.from([0, 0, 0, 1, 0x65, 0x88])

@@ -32,6 +32,7 @@ adb exec-out screenrecord --output-format=h264 -   →  stdout 上的 Annex-B �
 - `--output-format=h264 -` 是**流**而不是文件：第一帧只花一次 adb 握手，不用等一段录像写完。
 - `screenrecord` 不接受 `WIDTHx0`，所以先读一次真实分辨率，再按比例算高度，并保持偶数（部分硬件编码器拒绝奇数尺寸）。
 - 解码器设 `optimizeForLatency: true`，且**不**给 `description` —— 没有它就是 Annex-B，设备内联的 SPS/PPS 直接可用，不必编造 avcC。
+- `hardwareAcceleration` 用 `'no-preference'` 而**不是** `'prefer-hardware'`：后者在 Chromium 中不会自动回退。没有硬件 H.264 解码器时（软件渲染、GPU 被禁用或拉黑、部分 Electron/WebView 环境）`configure()` 会异步报 `Unsupported configuration. Check isConfigSupported() prior to calling configure().`，面板就卡在"解码器错误"；默认设置会优先用硬件，没有硬件时用软件解码。`test/decoder-config.test.mjs` 在无 GPU 的 headless Chrome 里用真实 `VideoDecoder` 和真实关键帧钉住这一点。
 - **新帧覆盖旧帧**：解码完的多帧只画最后一帧。补画积压只会显示"已经发生过的动作"。
 - 解码积压上限 6 帧：120 fps 下 24 帧的积压就是 200 ms，而 6 帧只留一帧的余量。
 - **中途加入先等关键帧**：新观众的解码器必须先看到 IDR。宿主会为它请求一次关键帧，并在那个关键帧到达前扣住 delta 帧；面板同样自保——解码器重建后未见关键帧前直接丢弃 delta。重放"最新画面"是错误的：那几乎总是 P 帧，解码器会报 `A key frame is required after configure()`。
