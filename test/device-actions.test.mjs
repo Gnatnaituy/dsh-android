@@ -35,6 +35,26 @@ check(
 check(/function reconnectDevice\(\)[\s\S]{0,300}setDetachedSerial\(''\)/.test(source), 'reconnecting clears the detached state')
 check(/'已手动断开'/.test(source) && /onClick: reconnectDevice/.test(source), 'the overlay explains the state and offers a way back')
 check(
+  /className: 'dsh-android-detached'/.test(source) &&
+    /className: 'dsh-android-reconnect'/.test(source) &&
+    /className: 'dsh-android-reconnectIcon'/.test(source) &&
+    /'重新连接'/.test(source),
+  'the detached overlay uses a dedicated glass panel and a labelled reconnect button with an icon',
+)
+check(
+  /\.dsh-android-reconnect:hover\{/.test(source) &&
+    /\.dsh-android-reconnect:active\{/.test(source) &&
+    /\.dsh-android-reconnect:focus-visible\{/.test(source),
+  'the reconnect button has hover, pressed and keyboard-focus states',
+)
+const reconnectRules = (source.match(/'\.dsh-android-reconnect[^']*'/g) ?? []).join('\n')
+check(
+  /box-shadow:none/.test(reconnectRules) &&
+    !/filter:|transform:|gradient|brightness|scale\(/.test(reconnectRules) &&
+    /:hover\{opacity:\.88\}/.test(reconnectRules),
+  'the reconnect button is flat: solid colour, no shadow, gradient, glow or press transform',
+)
+check(
   /className: 'dsh-android-menuAction'/.test(source) && /connected \? '断开' : '连接'/.test(source),
   'the device row offers 断开 while connected and 连接 while detached',
 )
@@ -67,6 +87,21 @@ ${css}
     <span class="dsh-android-menuLabel">PKB110 · USB</span>
   </div>
 </div>
+<div id="screen" style="position:relative;width:320px;height:480px;margin-top:16px;background:#000">
+  <div class="dsh-android-overlay">
+    <div class="dsh-android-detached" id="detached">
+      <div class="dsh-android-overlayTitle">已手动断开</div>
+      <div class="dsh-android-detachedSerial">192.168.12.20:46513</div>
+      <button type="button" class="dsh-android-reconnect" id="reconnect">
+        <svg class="dsh-android-reconnectIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66"></path>
+          <path d="M20 4v5h-5"></path>
+        </svg>
+        重新连接
+      </button>
+    </div>
+  </div>
+</div>
 <script>
 window.__measure = (width) => {
   const menu = document.getElementById('menu')
@@ -88,6 +123,43 @@ window.__measure = (width) => {
     labelClears: Math.round(l.right) <= Math.round(a.left) + 1,
   }
 }
+window.__measureReconnect = (width) => {
+  const screen = document.getElementById('screen')
+  screen.style.width = width + 'px'
+  const card = document.getElementById('detached')
+  const button = document.getElementById('reconnect')
+  const r = screen.getBoundingClientRect()
+  const c = card.getBoundingClientRect()
+  const b = button.getBoundingClientRect()
+  const style = getComputedStyle(button)
+  return {
+    screenLeft: Math.round(r.left),
+    screenRight: Math.round(r.right),
+    screenTop: Math.round(r.top),
+    screenBottom: Math.round(r.bottom),
+    cardLeft: Math.round(c.left),
+    cardRight: Math.round(c.right),
+    cardTop: Math.round(c.top),
+    cardBottom: Math.round(c.bottom),
+    buttonLeft: Math.round(b.left),
+    buttonRight: Math.round(b.right),
+    buttonWidth: Math.round(b.width),
+    buttonHeight: Math.round(b.height),
+    buttonCenterX: Math.round(b.left + b.width / 2),
+    screenCenterX: Math.round(r.left + r.width / 2),
+    backgroundColor: style.backgroundColor,
+    color: style.color,
+    borderRadius: parseFloat(style.borderRadius),
+    fontSize: parseFloat(style.fontSize),
+    fontWeight: Number(style.fontWeight),
+    pointerEvents: style.pointerEvents,
+    boxShadow: style.boxShadow,
+    backgroundImage: style.backgroundImage,
+    transform: style.transform,
+    filter: style.filter,
+    overflowX: Math.max(screen.scrollWidth - screen.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  }
+}
 </script></body></html>`
 
 const pagePath = join(tmpdir(), `dsh-android-actions-${process.pid}.html`)
@@ -107,6 +179,41 @@ try {
     check(measured.actionRight <= measured.rowRight + 1, `${width}px: the action stays inside the row (${measured.actionRight} ≤ ${measured.rowRight})`)
     check(measured.actionWidth >= 20, `${width}px: the action is wide enough to click (${measured.actionWidth}px)`)
     check(measured.labelClears, `${width}px: the label never runs under the action`)
+  }
+  // The reconnect button in the manual-disconnect overlay: larger than the 24px
+  // toolbar control, primary-coloured, touch-sized and still inside a narrow pane.
+  for (const width of [240, 320, 420]) {
+    const measured = JSON.parse(await browser.evaluate(`JSON.stringify(__measureReconnect(${width}))`))
+    check(measured.buttonHeight >= 44, `${width}px: the reconnect button is touch-sized (${measured.buttonHeight}px high)`)
+    check(measured.buttonWidth >= 132, `${width}px: the reconnect button is generous, not a tiny outline (${measured.buttonWidth}px wide)`)
+    check(
+      measured.cardLeft >= measured.screenLeft &&
+        measured.cardRight <= measured.screenRight &&
+        measured.cardTop >= measured.screenTop &&
+        measured.cardBottom <= measured.screenBottom,
+      `${width}px: the detached card fits inside the picture area`,
+    )
+    check(
+      measured.buttonLeft >= measured.cardLeft && measured.buttonRight <= measured.cardRight,
+      `${width}px: the reconnect button stays inside its card (${measured.buttonLeft}–${measured.buttonRight} in ${measured.cardLeft}–${measured.cardRight})`,
+    )
+    check(Math.abs(measured.buttonCenterX - measured.screenCenterX) <= 1, `${width}px: the reconnect button stays centred`)
+    check(
+      measured.backgroundColor === 'rgb(37, 99, 235)' && measured.color === 'rgb(255, 255, 255)',
+      `${width}px: the reconnect button is a filled primary call-to-action (${measured.backgroundColor}, ${measured.color})`,
+    )
+    check(
+      measured.borderRadius >= 10 && measured.fontSize >= 14 && measured.fontWeight >= 600 && measured.pointerEvents === 'auto',
+      `${width}px: the reconnect button has rounded corners, a strong label and receives clicks`,
+    )
+    check(
+      measured.boxShadow === 'none' &&
+        measured.backgroundImage === 'none' &&
+        measured.transform === 'none' &&
+        measured.filter === 'none',
+      `${width}px: the reconnect button renders flat (no shadow, gradient, filter or transform)`,
+    )
+    check(measured.overflowX <= 1, `${width}px: the detached overlay causes no horizontal overflow (${measured.overflowX}px)`)
   }
 } finally {
   browser.close()
