@@ -21,6 +21,7 @@ const SUITES = [
   ['websocket', []],
   ['host', []],
   ['host-dev', []],
+  ['mdns', []],
   ['device-list', []],
   ['tools', []],
   ['tools-fake-adb', []],
